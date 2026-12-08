@@ -6,15 +6,18 @@ function admin_page(): void
     header('Cache-Control: no-store');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: same-origin');
-    $cfg = json_encode(['base' => admin_url(), 'version' => S3PHP_VERSION], JSON_UNESCAPED_SLASHES);
-    echo str_replace('__CFG__', $cfg, admin_html());
+    $cfg = json_encode(['base' => admin_url(), 'version' => S3PHP_VERSION, 'lang' => ui_lang(), 'locale' => S3PHP_LOCALES[ui_lang()], 'T' => i18n_strings()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
+    $html = i18n_html(admin_html());
+    $html = str_replace('__LANG_SELECT_DARK__', i18n_select('w-full bg-slate-800 text-slate-300 text-xs rounded px-2 py-1 border border-slate-700'), $html);
+    $html = str_replace('__LANG_SELECT__', i18n_select('text-sm text-slate-500 bg-transparent border rounded px-2 py-1'), $html);
+    echo str_replace(['__HTML_LANG__', '__CFG__'], [S3PHP_LOCALES[ui_lang()], $cfg], $html);
 }
 
 function admin_html(): string
 {
     return <<<'HTML'
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="__HTML_LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -36,12 +39,13 @@ function admin_html(): string
       <form @submit.prevent="login()" class="bg-white rounded-xl shadow p-8 w-full max-w-sm space-y-4">
         <div class="text-center">
           <div class="text-2xl font-bold">S3<span class="text-indigo-600">PHP</span></div>
-          <div class="text-sm text-slate-500">Painel de administração</div>
+          <div class="text-sm text-slate-500">{{app.subtitle}}</div>
         </div>
-        <input x-model="loginForm.user" placeholder="Usuário" autocomplete="username" class="w-full border rounded-lg px-3 py-2" required>
-        <input x-model="loginForm.pass" type="password" placeholder="Senha" autocomplete="current-password" class="w-full border rounded-lg px-3 py-2" required>
+        <input x-model="loginForm.user" placeholder="{{login.user}}" autocomplete="username" class="w-full border rounded-lg px-3 py-2" required>
+        <input x-model="loginForm.pass" type="password" placeholder="{{login.pass}}" autocomplete="current-password" class="w-full border rounded-lg px-3 py-2" required>
         <p x-show="loginError" x-text="loginError" class="text-sm text-red-600"></p>
-        <button class="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg py-2 font-medium">Entrar</button>
+        <button class="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg py-2 font-medium">{{login.submit}}</button>
+        <div class="text-center">__LANG_SELECT__</div>
       </form>
     </div>
   </template>
@@ -56,26 +60,27 @@ function admin_html(): string
           <div class="text-xs text-slate-400 truncate" x-text="ov.endpoint"></div>
         </div>
         <div class="px-3 py-3 flex items-center justify-between">
-          <span class="text-xs uppercase tracking-wider text-slate-400">Buckets</span>
-          <button @click="openModal('newBucket')" class="text-xs bg-indigo-600 hover:bg-indigo-500 rounded px-2 py-1">+ Novo</button>
+          <span class="text-xs uppercase tracking-wider text-slate-400">{{nav.buckets}}</span>
+          <button @click="openModal('newBucket')" class="text-xs bg-indigo-600 hover:bg-indigo-500 rounded px-2 py-1">{{nav.new}}</button>
         </div>
         <nav class="flex-1 overflow-y-auto px-2 space-y-0.5">
           <template x-for="b in ov.buckets" :key="b.name">
             <button @click="openBucket(b.name)" class="w-full text-left px-3 py-2 rounded flex items-center gap-2 text-sm"
               :class="view==='bucket' && bucket===b.name ? 'bg-slate-700 text-white' : 'hover:bg-slate-800'">
               <span>🪣</span><span class="truncate flex-1" x-text="b.name"></span>
-              <span x-show="b.public" title="Leitura pública" class="text-[10px] bg-amber-500/20 text-amber-300 rounded px-1">público</span>
+              <span x-show="b.public" title="{{common.public_read}}" class="text-[10px] bg-amber-500/20 text-amber-300 rounded px-1">{{common.public_badge}}</span>
             </button>
           </template>
-          <p x-show="!ov.buckets.length" class="text-xs text-slate-500 px-3 py-2">Nenhum bucket ainda.</p>
+          <p x-show="!ov.buckets.length" class="text-xs text-slate-500 px-3 py-2">{{nav.no_buckets}}</p>
         </nav>
         <div class="border-t border-slate-800 p-2 space-y-0.5 text-sm">
-          <button @click="view='keys'; loadKeys()" class="w-full text-left px-3 py-2 rounded" :class="view==='keys'?'bg-slate-700':'hover:bg-slate-800'">🔑 Chaves de API</button>
-          <button @click="view='settings'; loadSettings()" class="w-full text-left px-3 py-2 rounded" :class="view==='settings'?'bg-slate-700':'hover:bg-slate-800'">⚙️ Configurações</button>
-          <button @click="logout()" class="w-full text-left px-3 py-2 rounded hover:bg-slate-800 text-slate-400">↩ Sair (<span x-text="user"></span>)</button>
+          <button @click="view='keys'; loadKeys()" class="w-full text-left px-3 py-2 rounded" :class="view==='keys'?'bg-slate-700':'hover:bg-slate-800'">🔑 {{keys.title}}</button>
+          <button @click="view='settings'; loadSettings()" class="w-full text-left px-3 py-2 rounded" :class="view==='settings'?'bg-slate-700':'hover:bg-slate-800'">⚙️ {{nav.settings}}</button>
+          <button @click="logout()" class="w-full text-left px-3 py-2 rounded hover:bg-slate-800 text-slate-400">↩ {{nav.logout}} (<span x-text="user"></span>)</button>
+          <div class="px-3 pt-1">__LANG_SELECT_DARK__</div>
         </div>
         <div class="px-4 py-2 text-[11px] text-slate-500 border-t border-slate-800">
-          <span x-show="ov.disk_free">Livre: <span x-text="fmtSize(ov.disk_free)"></span><span x-show="ov.disk_total"> de <span x-text="fmtSize(ov.disk_total)"></span></span></span>
+          <span x-show="ov.disk_free" x-text="ov.disk_total ? tr('disk.free_of', {free: fmtSize(ov.disk_free), total: fmtSize(ov.disk_total)}) : tr('disk.free', {free: fmtSize(ov.disk_free)})"></span>
         </div>
       </aside>
 
@@ -84,17 +89,17 @@ function admin_html(): string
 
         <!-- HOME -->
         <section x-show="view==='home'" class="p-8 max-w-4xl">
-          <h1 class="text-2xl font-semibold mb-1">Bem-vindo</h1>
-          <p class="text-slate-500 mb-6">Escolha um bucket à esquerda ou crie um novo.</p>
+          <h1 class="text-2xl font-semibold mb-1">{{home.welcome}}</h1>
+          <p class="text-slate-500 mb-6">{{home.pick}}</p>
           <div class="grid sm:grid-cols-3 gap-4 mb-8">
-            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">Buckets</div><div class="text-2xl font-semibold" x-text="ov.buckets.length"></div></div>
-            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">Chaves de API</div><div class="text-2xl font-semibold" x-text="ov.keys"></div></div>
-            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">Espaço livre</div><div class="text-2xl font-semibold" x-text="ov.disk_free ? fmtSize(ov.disk_free) : '—'"></div></div>
+            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">{{nav.buckets}}</div><div class="text-2xl font-semibold" x-text="ov.buckets.length"></div></div>
+            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">{{keys.title}}</div><div class="text-2xl font-semibold" x-text="ov.keys"></div></div>
+            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">{{home.free}}</div><div class="text-2xl font-semibold" x-text="ov.disk_free ? fmtSize(ov.disk_free) : '—'"></div></div>
           </div>
           <div class="bg-white rounded-xl p-5 shadow-sm">
-            <div class="font-medium mb-2">Endpoint S3</div>
+            <div class="font-medium mb-2">{{home.endpoint}}</div>
             <code class="block bg-slate-100 rounded px-3 py-2 text-sm break-all" x-text="ov.endpoint"></code>
-            <p class="text-sm text-slate-500 mt-2">Região: <b x-text="ov.region"></b> · Endereçamento por caminho (path-style). Veja exemplos em <a href="#" @click.prevent="view='settings'; loadSettings()" class="text-indigo-600">Configurações</a>.</p>
+            <p class="text-sm text-slate-500 mt-2">{{home.region}}: <b x-text="ov.region"></b> · {{home.path_style}} · <a href="#" @click.prevent="view='settings'; loadSettings()" class="text-indigo-600">{{home.examples}}</a></p>
           </div>
         </section>
 
@@ -102,16 +107,16 @@ function admin_html(): string
         <section x-show="view==='bucket'" class="p-6">
           <div class="flex flex-wrap items-center gap-2 mb-4">
             <h1 class="text-xl font-semibold mr-2" x-text="bucket"></h1>
-            <button @click="openBucketSettings()" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50">⚙️ Configurar</button>
+            <button @click="openBucketSettings()" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50">⚙️ {{bucket.configure}}</button>
             <div class="flex-1"></div>
-            <input x-model="search" @input.debounce.400ms="reload()" placeholder="Filtrar por prefixo…" class="text-sm border rounded-lg px-3 py-1.5 w-56">
+            <input x-model="search" @input.debounce.400ms="reload()" placeholder="{{bucket.filter}}" class="text-sm border rounded-lg px-3 py-1.5 w-56">
             <div class="flex rounded-lg overflow-hidden shadow-sm text-sm">
-              <button @click="setLayout('grid')" class="px-3 py-1.5" :class="layout==='grid'?'bg-indigo-600 text-white':'bg-white'">▦ Grade</button>
-              <button @click="setLayout('list')" class="px-3 py-1.5" :class="layout==='list'?'bg-indigo-600 text-white':'bg-white'">☰ Lista</button>
+              <button @click="setLayout('grid')" class="px-3 py-1.5" :class="layout==='grid'?'bg-indigo-600 text-white':'bg-white'">▦ {{bucket.grid}}</button>
+              <button @click="setLayout('list')" class="px-3 py-1.5" :class="layout==='list'?'bg-indigo-600 text-white':'bg-white'">☰ {{bucket.list}}</button>
             </div>
-            <button @click="reload()" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50" title="Atualizar">⟳</button>
-            <button @click="openModal('mkdir')" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50">📁 Nova pasta</button>
-            <label class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">⬆ Enviar
+            <button @click="reload()" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50" title="{{bucket.refresh}}">⟳</button>
+            <button @click="openModal('mkdir')" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50">📁 {{bucket.new_folder}}</button>
+            <label class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">⬆ {{bucket.upload}}
               <input type="file" multiple class="hidden" @change="uploadFiles([...$event.target.files]); $event.target.value=''">
             </label>
           </div>
@@ -127,15 +132,15 @@ function admin_html(): string
 
           <!-- bulk bar -->
           <div x-show="selected.length" class="mb-3 flex items-center gap-3 bg-indigo-50 border border-indigo-200 rounded-lg px-4 py-2 text-sm">
-            <span><b x-text="selected.length"></b> selecionado(s)</span>
-            <button @click="downloadSelected()" class="text-indigo-700 hover:underline">Baixar</button>
-            <button @click="deleteKeys(selected)" class="text-red-600 hover:underline">Excluir</button>
-            <button @click="selected=[]" class="text-slate-500 hover:underline">Limpar seleção</button>
+            <span class="font-medium" x-text="tr('bucket.selected', {n: selected.length})"></span>
+            <button @click="downloadSelected()" class="text-indigo-700 hover:underline">{{common.download}}</button>
+            <button @click="deleteKeys(selected)" class="text-red-600 hover:underline">{{common.delete}}</button>
+            <button @click="selected=[]" class="text-slate-500 hover:underline">{{bucket.clear_sel}}</button>
           </div>
 
-          <div x-show="loading && !files.length && !folders.length" class="text-slate-500 py-10 text-center">Carregando…</div>
+          <div x-show="loading && !files.length && !folders.length" class="text-slate-500 py-10 text-center">{{common.loading}}</div>
           <div x-show="!loading && !files.length && !folders.length" class="text-slate-500 py-16 text-center border-2 border-dashed rounded-xl">
-            Pasta vazia. Arraste arquivos para cá ou clique em <b>Enviar</b>.
+            {{bucket.empty_html}}
           </div>
 
           <!-- GRID -->
@@ -145,8 +150,8 @@ function admin_html(): string
                 <div class="h-28 w-full flex items-center justify-center text-6xl">📁</div>
                 <div class="text-sm truncate w-full text-center mt-1" x-text="f.name"></div>
                 <div class="absolute top-2 right-2 hidden group-hover:flex gap-1">
-                  <button @click.stop="openRename(f.prefix)" class="bg-white/90 rounded px-1.5 text-xs shadow" title="Renomear">✎</button>
-                  <button @click.stop="deleteKeys([f.prefix])" class="bg-white/90 rounded px-1.5 text-xs shadow text-red-600" title="Excluir">🗑</button>
+                  <button @click.stop="openRename(f.prefix)" class="bg-white/90 rounded px-1.5 text-xs shadow" title="{{common.rename}}">✎</button>
+                  <button @click.stop="deleteKeys([f.prefix])" class="bg-white/90 rounded px-1.5 text-xs shadow text-red-600" title="{{common.delete}}">🗑</button>
                 </div>
               </div>
             </template>
@@ -168,10 +173,10 @@ function admin_html(): string
                 <input type="checkbox" class="absolute top-2 left-2 w-4 h-4 opacity-0 group-hover:opacity-100" :class="selected.includes(f.key)?'opacity-100':''"
                        :checked="selected.includes(f.key)" @click.stop="toggleSel(f.key)">
                 <div class="absolute top-2 right-2 hidden group-hover:flex gap-1">
-                  <a :href="downloadUrl(f)" @click.stop class="bg-white/90 rounded px-1.5 text-xs shadow" title="Baixar">⬇</a>
-                  <button @click.stop="deleteKeys([f.key])" class="bg-white/90 rounded px-1.5 text-xs shadow text-red-600" title="Excluir">🗑</button>
+                  <a :href="downloadUrl(f)" @click.stop class="bg-white/90 rounded px-1.5 text-xs shadow" title="{{common.download}}">⬇</a>
+                  <button @click.stop="deleteKeys([f.key])" class="bg-white/90 rounded px-1.5 text-xs shadow text-red-600" title="{{common.delete}}">🗑</button>
                 </div>
-                <span x-show="f.public" class="absolute bottom-12 right-2 text-[10px] bg-amber-100 text-amber-700 rounded px-1">público</span>
+                <span x-show="f.public" class="absolute bottom-12 right-2 text-[10px] bg-amber-100 text-amber-700 rounded px-1">{{common.public_badge}}</span>
               </div>
             </template>
           </div>
@@ -181,15 +186,15 @@ function admin_html(): string
             <table class="w-full text-sm">
               <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
                 <tr><th class="w-8 p-2"><input type="checkbox" @change="selected = $event.target.checked ? files.map(f=>f.key) : []"></th>
-                  <th class="w-14"></th><th class="text-left p-2">Nome</th><th class="text-right p-2 w-28">Tamanho</th><th class="text-left p-2 w-44">Modificado</th><th class="w-32"></th></tr>
+                  <th class="w-14"></th><th class="text-left p-2">{{col.name}}</th><th class="text-right p-2 w-28">{{col.size}}</th><th class="text-left p-2 w-44">{{col.modified}}</th><th class="w-32"></th></tr>
               </thead>
               <tbody>
                 <template x-for="f in folders" :key="'ld'+f.prefix">
                   <tr class="border-t hover:bg-slate-50 cursor-pointer" @click="goPrefix(f.prefix)">
                     <td></td><td class="p-1 text-center text-2xl">📁</td><td class="p-2 font-medium" x-text="f.name + '/'"></td><td></td><td></td>
                     <td class="p-2 text-right whitespace-nowrap">
-                      <button @click.stop="openRename(f.prefix)" class="px-1.5 hover:bg-slate-200 rounded" title="Renomear">✎</button>
-                      <button @click.stop="deleteKeys([f.prefix])" class="px-1.5 hover:bg-red-100 rounded text-red-600" title="Excluir">🗑</button>
+                      <button @click.stop="openRename(f.prefix)" class="px-1.5 hover:bg-slate-200 rounded" title="{{common.rename}}">✎</button>
+                      <button @click.stop="deleteKeys([f.prefix])" class="px-1.5 hover:bg-red-100 rounded text-red-600" title="{{common.delete}}">🗑</button>
                     </td>
                   </tr>
                 </template>
@@ -202,14 +207,14 @@ function admin_html(): string
                         <template x-if="!isImage(f) || f._noThumb"><span class="text-xl" x-text="icon(f)"></span></template>
                       </div>
                     </td>
-                    <td class="p-2"><span x-text="f.name"></span> <span x-show="f.public" class="text-[10px] bg-amber-100 text-amber-700 rounded px-1">público</span></td>
+                    <td class="p-2"><span x-text="f.name"></span> <span x-show="f.public" class="text-[10px] bg-amber-100 text-amber-700 rounded px-1">{{common.public_badge}}</span></td>
                     <td class="p-2 text-right text-slate-600" x-text="fmtSize(f.size)"></td>
                     <td class="p-2 text-slate-600" x-text="fmtDate(f.lm)"></td>
                     <td class="p-2 text-right whitespace-nowrap">
-                      <a :href="downloadUrl(f)" @click.stop class="px-1.5 hover:bg-slate-200 rounded" title="Baixar">⬇</a>
-                      <button @click.stop="copyLink(f)" class="px-1.5 hover:bg-slate-200 rounded" title="Copiar link">🔗</button>
-                      <button @click.stop="openRename(f.key)" class="px-1.5 hover:bg-slate-200 rounded" title="Renomear/mover">✎</button>
-                      <button @click.stop="deleteKeys([f.key])" class="px-1.5 hover:bg-red-100 rounded text-red-600" title="Excluir">🗑</button>
+                      <a :href="downloadUrl(f)" @click.stop class="px-1.5 hover:bg-slate-200 rounded" title="{{common.download}}">⬇</a>
+                      <button @click.stop="copyLink(f)" class="px-1.5 hover:bg-slate-200 rounded" title="{{common.copy_link}}">🔗</button>
+                      <button @click.stop="openRename(f.key)" class="px-1.5 hover:bg-slate-200 rounded" title="{{common.rename_move}}">✎</button>
+                      <button @click.stop="deleteKeys([f.key])" class="px-1.5 hover:bg-red-100 rounded text-red-600" title="{{common.delete}}">🗑</button>
                     </td>
                   </tr>
                 </template>
@@ -217,41 +222,41 @@ function admin_html(): string
             </table>
           </div>
           <div x-show="next" class="text-center mt-4">
-            <button @click="loadMore()" class="px-4 py-2 bg-white rounded-lg shadow-sm hover:bg-slate-50 text-sm">Carregar mais</button>
+            <button @click="loadMore()" class="px-4 py-2 bg-white rounded-lg shadow-sm hover:bg-slate-50 text-sm">{{bucket.load_more}}</button>
           </div>
         </section>
 
         <!-- KEYS -->
         <section x-show="view==='keys'" class="p-6 max-w-6xl">
           <div class="flex items-center mb-4">
-            <h1 class="text-xl font-semibold flex-1">Chaves de API</h1>
-            <button @click="keyForm={name:'',perm:'rw',buckets:'*'}; openModal('newKey')" class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">+ Nova chave</button>
+            <h1 class="text-xl font-semibold flex-1">{{keys.title}}</h1>
+            <button @click="keyForm={name:'',perm:'rw',buckets:'*'}; openModal('newKey')" class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">{{keys.new}}</button>
           </div>
-          <p class="text-sm text-slate-500 mb-4">Use o <b>Access Key</b> e o <b>Secret</b> em qualquer cliente S3 (AWS CLI, rclone, SDKs). Restrinja por bucket com nomes separados por vírgula (aceita <code>*</code> como curinga, ex.: <code>fotos-*</code>).</p>
+          <p class="text-sm text-slate-500 mb-4">{{keys.help_html}}</p>
           <div class="bg-white rounded-xl shadow-sm overflow-x-auto">
             <table class="w-full text-sm">
               <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr>
-                <th class="text-left p-3">Nome</th><th class="text-left p-3">Access Key</th><th class="text-left p-3">Secret</th><th class="text-left p-3">Permissão</th><th class="text-left p-3">Buckets</th><th class="text-left p-3">Ativa</th><th></th></tr></thead>
+                <th class="text-left p-3">{{col.name}}</th><th class="text-left p-3">Access Key</th><th class="text-left p-3">Secret</th><th class="text-left p-3">{{col.perm}}</th><th class="text-left p-3">{{col.buckets}}</th><th class="text-left p-3">{{col.active}}</th><th></th></tr></thead>
               <tbody>
                 <template x-for="k in keys" :key="k.ak">
                   <tr class="border-t align-middle">
                     <td class="p-3" x-text="k.name"></td>
-                    <td class="p-3 font-mono text-xs"><span x-text="k.ak"></span> <button @click="copy(k.ak)" class="text-slate-400 hover:text-slate-700" title="Copiar">⧉</button></td>
+                    <td class="p-3 font-mono text-xs"><span x-text="k.ak"></span> <button @click="copy(k.ak)" class="text-slate-400 hover:text-slate-700" title="{{common.copy}}">⧉</button></td>
                     <td class="p-3 font-mono text-xs">
                       <span x-text="k._show ? k.sk : '••••••••••••'"></span>
-                      <button @click="k._show=!k._show" class="text-slate-400 hover:text-slate-700 ml-1" x-text="k._show?'ocultar':'mostrar'"></button>
-                      <button @click="copy(k.sk)" class="text-slate-400 hover:text-slate-700" title="Copiar">⧉</button>
+                      <button @click="k._show=!k._show" class="text-slate-400 hover:text-slate-700 ml-1" x-text="k._show ? tr('keys.hide') : tr('keys.show')"></button>
+                      <button @click="copy(k.sk)" class="text-slate-400 hover:text-slate-700" title="{{common.copy}}">⧉</button>
                     </td>
                     <td class="p-3">
                       <select class="border rounded px-1 py-0.5" :value="k.perm" @change="updateKey(k, {perm: $event.target.value})">
-                        <option value="rw">leitura e escrita</option><option value="ro">somente leitura</option></select>
+                        <option value="rw">{{perm.rw}}</option><option value="ro">{{perm.ro}}</option></select>
                     </td>
                     <td class="p-3"><input class="border rounded px-2 py-0.5 w-40" :value="(k.buckets||['*']).join(', ')" @change="updateKey(k, {buckets: $event.target.value})"></td>
                     <td class="p-3"><input type="checkbox" :checked="k.active" @change="updateKey(k, {active: $event.target.checked})"></td>
-                    <td class="p-3 text-right"><button @click="deleteKey(k)" class="text-red-600 hover:underline">Excluir</button></td>
+                    <td class="p-3 text-right"><button @click="deleteKey(k)" class="text-red-600 hover:underline">{{common.delete}}</button></td>
                   </tr>
                 </template>
-                <tr x-show="!keys.length"><td colspan="7" class="p-6 text-center text-slate-500">Nenhuma chave. Crie uma para usar a API.</td></tr>
+                <tr x-show="!keys.length"><td colspan="7" class="p-6 text-center text-slate-500">{{keys.none}}</td></tr>
               </tbody>
             </table>
           </div>
@@ -259,55 +264,55 @@ function admin_html(): string
 
         <!-- SETTINGS -->
         <section x-show="view==='settings'" class="p-6 max-w-4xl space-y-6">
-          <h1 class="text-xl font-semibold">Configurações</h1>
+          <h1 class="text-xl font-semibold">{{nav.settings}}</h1>
 
           <div class="bg-white rounded-xl shadow-sm p-5">
-            <div class="font-medium mb-3">Como conectar</div>
+            <div class="font-medium mb-3">{{settings.connect}}</div>
             <div class="flex gap-2 mb-3 text-sm">
               <template x-for="t in ['aws','rclone','python','js','php']"><button @click="snippetTab=t" class="px-3 py-1 rounded" :class="snippetTab===t?'bg-indigo-600 text-white':'bg-slate-100'" x-text="t"></button></template>
             </div>
             <pre class="bg-slate-900 text-slate-100 text-xs rounded-lg p-4 overflow-x-auto" x-text="snippet()"></pre>
-            <button @click="copy(snippet())" class="mt-2 text-sm text-indigo-600 hover:underline">Copiar</button>
+            <button @click="copy(snippet())" class="mt-2 text-sm text-indigo-600 hover:underline">{{common.copy}}</button>
           </div>
 
           <div class="bg-white rounded-xl shadow-sm p-5">
-            <div class="font-medium mb-3">Conta do administrador</div>
+            <div class="font-medium mb-3">{{settings.admin_account}}</div>
             <form @submit.prevent="changePassword()" class="grid sm:grid-cols-2 gap-3 text-sm">
-              <input x-model="pwForm.user" placeholder="Usuário" class="border rounded-lg px-3 py-2">
-              <input x-model="pwForm.old" type="password" placeholder="Senha atual" class="border rounded-lg px-3 py-2" required>
-              <input x-model="pwForm.new" type="password" placeholder="Nova senha (mín. 8)" class="border rounded-lg px-3 py-2" required minlength="8">
-              <button class="bg-indigo-600 text-white rounded-lg px-3 py-2 hover:bg-indigo-700">Salvar</button>
+              <input x-model="pwForm.user" placeholder="{{login.user}}" class="border rounded-lg px-3 py-2">
+              <input x-model="pwForm.old" type="password" placeholder="{{settings.cur_pass}}" class="border rounded-lg px-3 py-2" required>
+              <input x-model="pwForm.new" type="password" placeholder="{{settings.new_pass}}" class="border rounded-lg px-3 py-2" required minlength="8">
+              <button class="bg-indigo-600 text-white rounded-lg px-3 py-2 hover:bg-indigo-700">{{common.save}}</button>
             </form>
           </div>
 
           <div class="bg-white rounded-xl shadow-sm p-5">
-            <div class="flex items-center mb-3"><div class="font-medium flex-1">Manutenção</div>
-              <button @click="runGc()" class="text-sm px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">Executar limpeza agora</button></div>
-            <p class="text-sm text-slate-500 mb-3">A limpeza roda sozinha de vez em quando: apaga temporários, envios multipart abandonados (mais de 7 dias), miniaturas antigas e objetos expirados pelas regras de ciclo de vida.</p>
-            <div class="text-sm font-medium mb-1">Envios multipart pendentes</div>
+            <div class="flex items-center mb-3"><div class="font-medium flex-1">{{settings.maint}}</div>
+              <button @click="runGc()" class="text-sm px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">{{settings.run_gc}}</button></div>
+            <p class="text-sm text-slate-500 mb-3">{{settings.gc_help}}</p>
+            <div class="text-sm font-medium mb-1">{{settings.pending}}</div>
             <table class="w-full text-sm">
               <template x-for="u in uploads" :key="u.id"><tr class="border-t">
-                <td class="py-1.5" x-text="u.bucket + '/' + u.key"></td><td x-text="u.parts + ' partes · ' + fmtSize(u.bytes)"></td><td x-text="fmtDate(u.initiated)"></td>
-                <td class="text-right"><button @click="abortUpload(u)" class="text-red-600 hover:underline">Cancelar</button></td></tr></template>
-              <tr x-show="!uploads.length"><td class="py-2 text-slate-500">Nenhum.</td></tr>
+                <td class="py-1.5" x-text="u.bucket + '/' + u.key"></td><td x-text="tr('settings.parts', {n: u.parts, size: fmtSize(u.bytes)})"></td><td x-text="fmtDate(u.initiated)"></td>
+                <td class="text-right"><button @click="abortUpload(u)" class="text-red-600 hover:underline">{{common.cancel}}</button></td></tr></template>
+              <tr x-show="!uploads.length"><td class="py-2 text-slate-500">{{common.none}}</td></tr>
             </table>
           </div>
 
           <div class="bg-white rounded-xl shadow-sm p-5 text-sm" x-show="sys.php">
-            <div class="font-medium mb-3">Sistema</div>
+            <div class="font-medium mb-3">{{sys.title}}</div>
             <dl class="grid grid-cols-2 gap-x-6 gap-y-1">
-              <dt class="text-slate-500">Versão</dt><dd x-text="sys.version"></dd>
+              <dt class="text-slate-500">{{sys.version}}</dt><dd x-text="sys.version"></dd>
               <dt class="text-slate-500">PHP</dt><dd x-text="sys.php + ' (' + sys.sapi + ')'"></dd>
-              <dt class="text-slate-500">Servidor</dt><dd x-text="sys.server"></dd>
-              <dt class="text-slate-500">Pasta de dados</dt><dd class="break-all" x-text="sys.data_dir"></dd>
+              <dt class="text-slate-500">{{sys.server}}</dt><dd x-text="sys.server"></dd>
+              <dt class="text-slate-500">{{sys.data_dir}}</dt><dd class="break-all" x-text="sys.data_dir"></dd>
               <dt class="text-slate-500">memory_limit</dt><dd x-text="sys.memory_limit"></dd>
               <dt class="text-slate-500">max_execution_time</dt><dd x-text="sys.max_execution_time"></dd>
-              <dt class="text-slate-500">upload_max_filesize (só POST de formulário)</dt><dd x-text="sys.upload_max_filesize"></dd>
-              <dt class="text-slate-500">Miniaturas (GD)</dt><dd x-text="sys.gd ? (sys.webp ? 'sim (WebP)' : 'sim (JPEG)') : 'não disponível'"></dd>
-              <dt class="text-slate-500">Disco</dt><dd x-text="sys.disk_free ? fmtSize(sys.disk_free) + ' livres de ' + fmtSize(sys.disk_total) : '—'"></dd>
+              <dt class="text-slate-500">{{sys.upload_max}}</dt><dd x-text="sys.upload_max_filesize"></dd>
+              <dt class="text-slate-500">{{sys.thumbs}}</dt><dd x-text="sys.gd ? (sys.webp ? tr('sys.yes_webp') : tr('sys.yes_jpeg')) : tr('sys.unavailable')"></dd>
+              <dt class="text-slate-500">{{sys.disk}}</dt><dd x-text="sys.disk_free ? tr('sys.disk_free', {free: fmtSize(sys.disk_free), total: fmtSize(sys.disk_total)}) : '—'"></dd>
             </dl>
             <div x-show="sys.errors && sys.errors.length" class="mt-4">
-              <div class="font-medium mb-1">Últimos erros</div>
+              <div class="font-medium mb-1">{{sys.errors}}</div>
               <pre class="bg-slate-100 rounded p-2 text-xs overflow-x-auto" x-text="(sys.errors||[]).join('\n')"></pre>
             </div>
           </div>
@@ -318,7 +323,7 @@ function admin_html(): string
 
   <!-- ============ DROP OVERLAY ============ -->
   <div x-show="dragging" class="fixed inset-0 bg-indigo-600/20 border-4 border-dashed border-indigo-500 z-40 flex items-center justify-center pointer-events-none">
-    <div class="bg-white rounded-xl px-6 py-4 shadow text-lg">Solte para enviar em <b x-text="bucket + '/' + prefix"></b></div>
+    <div class="bg-white rounded-xl px-6 py-4 shadow text-lg">{{drop.to}} <b x-text="bucket + '/' + prefix"></b></div>
   </div>
 
   <!-- ============ PREVIEW ============ -->
@@ -333,45 +338,45 @@ function admin_html(): string
           <template x-if="kind(cur)==='audio'"><audio :src="rawUrl(cur)" controls autoplay></audio></template>
           <template x-if="kind(cur)==='pdf'"><iframe :src="rawUrl(cur)" class="w-full h-full bg-white rounded"></iframe></template>
           <template x-if="kind(cur)==='text'"><pre class="bg-white rounded p-4 text-xs max-w-full max-h-full overflow-auto w-full whitespace-pre-wrap" x-text="curText"></pre></template>
-          <template x-if="kind(cur)==='other'"><div class="text-white text-center"><div class="text-8xl mb-4" x-text="icon(cur)"></div><div>Sem pré-visualização para este tipo.</div></div></template>
+          <template x-if="kind(cur)==='other'"><div class="text-white text-center"><div class="text-8xl mb-4" x-text="icon(cur)"></div><div>{{preview.none}}</div></div></template>
         </div>
         <aside class="w-80 bg-white h-full overflow-y-auto p-5 text-sm space-y-4">
           <div class="flex items-start gap-2"><div class="font-semibold break-all flex-1" x-text="cur.name"></div><button @click="closeModal()" class="text-xl leading-none text-slate-400 hover:text-slate-700">×</button></div>
           <div class="grid grid-cols-2 gap-2">
-            <a :href="downloadUrl(cur)" class="text-center bg-indigo-600 text-white rounded-lg py-2 hover:bg-indigo-700">⬇ Baixar</a>
-            <a :href="rawUrl(cur)" target="_blank" class="text-center bg-slate-100 rounded-lg py-2 hover:bg-slate-200">↗ Abrir inteiro</a>
-            <button @click="copyLink(cur)" class="bg-slate-100 rounded-lg py-2 hover:bg-slate-200">🔗 Copiar link</button>
-            <button @click="openRename(cur.key)" class="bg-slate-100 rounded-lg py-2 hover:bg-slate-200">✎ Renomear</button>
-            <button @click="deleteKeys([cur.key])" class="col-span-2 bg-red-50 text-red-700 rounded-lg py-2 hover:bg-red-100">🗑 Excluir</button>
+            <a :href="downloadUrl(cur)" class="text-center bg-indigo-600 text-white rounded-lg py-2 hover:bg-indigo-700">⬇ {{common.download}}</a>
+            <a :href="rawUrl(cur)" target="_blank" class="text-center bg-slate-100 rounded-lg py-2 hover:bg-slate-200">↗ {{preview.open_full}}</a>
+            <button @click="copyLink(cur)" class="bg-slate-100 rounded-lg py-2 hover:bg-slate-200">🔗 {{common.copy_link}}</button>
+            <button @click="openRename(cur.key)" class="bg-slate-100 rounded-lg py-2 hover:bg-slate-200">✎ {{common.rename}}</button>
+            <button @click="deleteKeys([cur.key])" class="col-span-2 bg-red-50 text-red-700 rounded-lg py-2 hover:bg-red-100">🗑 {{common.delete}}</button>
           </div>
           <dl class="space-y-1">
-            <div class="flex"><dt class="w-24 text-slate-500">Tamanho</dt><dd x-text="fmtSize(cur.size) + ' (' + cur.size.toLocaleString('pt-BR') + ' bytes)'"></dd></div>
-            <div class="flex"><dt class="w-24 text-slate-500">Modificado</dt><dd x-text="fmtDate(cur.lm)"></dd></div>
+            <div class="flex"><dt class="w-24 text-slate-500">{{col.size}}</dt><dd x-text="fmtSize(cur.size) + ' (' + cur.size.toLocaleString(CFG.locale) + ' bytes)'"></dd></div>
+            <div class="flex"><dt class="w-24 text-slate-500">{{col.modified}}</dt><dd x-text="fmtDate(cur.lm)"></dd></div>
             <div class="flex"><dt class="w-24 text-slate-500 shrink-0">ETag</dt><dd class="font-mono text-xs break-all" x-text="cur.etag"></dd></div>
-            <div class="flex"><dt class="w-24 text-slate-500 shrink-0">Chave</dt><dd class="font-mono text-xs break-all" x-text="cur.key"></dd></div>
+            <div class="flex"><dt class="w-24 text-slate-500 shrink-0">{{col.key}}</dt><dd class="font-mono text-xs break-all" x-text="cur.key"></dd></div>
           </dl>
           <div class="border-t pt-4 space-y-3" x-show="curMeta">
-            <div class="font-medium">Metadados</div>
+            <div class="font-medium">{{meta.title}}</div>
             <label class="block"><span class="text-slate-500 text-xs">Content-Type</span><input x-model="metaForm.ct" class="w-full border rounded px-2 py-1 mt-0.5"></label>
-            <label class="block"><span class="text-slate-500 text-xs">Cache-Control</span><input x-model="metaForm.headers['cache-control']" class="w-full border rounded px-2 py-1 mt-0.5" placeholder="ex.: public, max-age=86400"></label>
+            <label class="block"><span class="text-slate-500 text-xs">Cache-Control</span><input x-model="metaForm.headers['cache-control']" class="w-full border rounded px-2 py-1 mt-0.5" placeholder="{{meta.cache_ph}}"></label>
             <label class="block"><span class="text-slate-500 text-xs">Content-Disposition</span><input x-model="metaForm.headers['content-disposition']" class="w-full border rounded px-2 py-1 mt-0.5"></label>
-            <label class="flex items-center gap-2"><input type="checkbox" x-model="metaForm.public"> Leitura pública (ACL public-read)</label>
+            <label class="flex items-center gap-2"><input type="checkbox" x-model="metaForm.public"> {{meta.public}}</label>
             <div>
               <div class="text-slate-500 text-xs mb-1">x-amz-meta-*</div>
               <template x-for="(row, i) in metaForm.meta" :key="i">
-                <div class="flex gap-1 mb-1"><input x-model="row.k" placeholder="nome" class="w-1/2 border rounded px-2 py-1"><input x-model="row.v" placeholder="valor" class="w-1/2 border rounded px-2 py-1">
+                <div class="flex gap-1 mb-1"><input x-model="row.k" placeholder="{{common.name_ph}}" class="w-1/2 border rounded px-2 py-1"><input x-model="row.v" placeholder="{{common.value_ph}}" class="w-1/2 border rounded px-2 py-1">
                   <button @click="metaForm.meta.splice(i,1)" class="text-slate-400">×</button></div>
               </template>
-              <button @click="metaForm.meta.push({k:'',v:''})" class="text-xs text-indigo-600">+ adicionar</button>
+              <button @click="metaForm.meta.push({k:'',v:''})" class="text-xs text-indigo-600">{{meta.add}}</button>
             </div>
             <div x-show="curMeta && curMeta.tags && Object.keys(curMeta.tags).length" class="text-xs"><span class="text-slate-500">Tags:</span> <span x-text="curMeta ? JSON.stringify(curMeta.tags||{}) : ''"></span></div>
-            <button @click="saveMeta()" class="w-full bg-slate-800 text-white rounded-lg py-2 hover:bg-slate-900">Salvar metadados</button>
+            <button @click="saveMeta()" class="w-full bg-slate-800 text-white rounded-lg py-2 hover:bg-slate-900">{{meta.save}}</button>
           </div>
           <div class="border-t pt-4 space-y-2">
-            <div class="font-medium">Link temporário (pré-assinado)</div>
+            <div class="font-medium">{{presign.title}}</div>
             <div class="flex gap-2"><select x-model="presignExp" class="border rounded px-2 py-1 flex-1">
-              <option value="900">15 minutos</option><option value="3600">1 hora</option><option value="86400">1 dia</option><option value="604800">7 dias</option></select>
-              <button @click="makePresign()" class="bg-slate-100 rounded px-3 hover:bg-slate-200">Gerar</button></div>
+              <option value="900">{{presign.15m}}</option><option value="3600">{{presign.1h}}</option><option value="86400">{{presign.1d}}</option><option value="604800">{{presign.7d}}</option></select>
+              <button @click="makePresign()" class="bg-slate-100 rounded px-3 hover:bg-slate-200">{{presign.make}}</button></div>
             <textarea x-show="presigned" x-model="presigned" readonly class="w-full border rounded p-2 text-xs h-24" @focus="$event.target.select()"></textarea>
           </div>
         </aside>
@@ -385,28 +390,28 @@ function admin_html(): string
 
       <template x-if="modal==='newBucket'">
         <form @submit.prevent="createBucket()" class="space-y-3">
-          <div class="text-lg font-semibold">Novo bucket</div>
-          <input x-model="bucketForm.name" placeholder="nome-do-bucket" class="w-full border rounded-lg px-3 py-2" required pattern="[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]" autofocus>
-          <p class="text-xs text-slate-500">3 a 63 caracteres: letras minúsculas, números, hífen e ponto.</p>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="bucketForm.public"> Leitura pública (qualquer um pode baixar e listar sem chave)</label>
-          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Criar</button></div>
+          <div class="text-lg font-semibold">{{newbucket.title}}</div>
+          <input x-model="bucketForm.name" placeholder="{{newbucket.ph}}" class="w-full border rounded-lg px-3 py-2" required pattern="[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]" autofocus>
+          <p class="text-xs text-slate-500">{{newbucket.rules}}</p>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="bucketForm.public"> {{newbucket.public}}</label>
+          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.create}}</button></div>
         </form>
       </template>
 
       <template x-if="modal==='mkdir'">
         <form @submit.prevent="mkdir()" class="space-y-3">
-          <div class="text-lg font-semibold">Nova pasta</div>
-          <input x-model="mkdirName" placeholder="nome" class="w-full border rounded-lg px-3 py-2" required autofocus>
-          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Criar</button></div>
+          <div class="text-lg font-semibold">{{bucket.new_folder}}</div>
+          <input x-model="mkdirName" placeholder="{{common.name_ph}}" class="w-full border rounded-lg px-3 py-2" required autofocus>
+          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.create}}</button></div>
         </form>
       </template>
 
       <template x-if="modal==='rename'">
         <form @submit.prevent="doRename()" class="space-y-3">
-          <div class="text-lg font-semibold">Renomear / mover</div>
-          <p class="text-xs text-slate-500">Caminho completo dentro do bucket. Use "/" para mover para outra pasta.</p>
+          <div class="text-lg font-semibold">{{rename.title}}</div>
+          <p class="text-xs text-slate-500">{{rename.help}}</p>
           <input x-model="renameTo" class="w-full border rounded-lg px-3 py-2 font-mono text-sm" required autofocus>
-          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Salvar</button></div>
+          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.save}}</button></div>
         </form>
       </template>
 
@@ -414,20 +419,20 @@ function admin_html(): string
         <div>
           <template x-if="!createdKey">
             <form @submit.prevent="createKey()" class="space-y-3">
-              <div class="text-lg font-semibold">Nova chave de API</div>
-              <input x-model="keyForm.name" placeholder="Nome (ex.: backup-servidor)" class="w-full border rounded-lg px-3 py-2" required>
-              <select x-model="keyForm.perm" class="w-full border rounded-lg px-3 py-2"><option value="rw">Leitura e escrita</option><option value="ro">Somente leitura</option></select>
-              <input x-model="keyForm.buckets" placeholder="Buckets permitidos (* = todos)" class="w-full border rounded-lg px-3 py-2">
-              <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Criar</button></div>
+              <div class="text-lg font-semibold">{{newkey.title}}</div>
+              <input x-model="keyForm.name" placeholder="{{newkey.name_ph}}" class="w-full border rounded-lg px-3 py-2" required>
+              <select x-model="keyForm.perm" class="w-full border rounded-lg px-3 py-2"><option value="rw">{{perm.rw}}</option><option value="ro">{{perm.ro}}</option></select>
+              <input x-model="keyForm.buckets" placeholder="{{newkey.buckets_ph}}" class="w-full border rounded-lg px-3 py-2">
+              <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.create}}</button></div>
             </form>
           </template>
           <template x-if="createdKey">
             <div class="space-y-3 text-sm">
-              <div class="text-lg font-semibold">Chave criada ✅</div>
+              <div class="text-lg font-semibold">{{newkey.created}}</div>
               <div><div class="text-slate-500 text-xs">Access Key</div><div class="font-mono bg-slate-100 rounded px-2 py-1 flex justify-between"><span x-text="createdKey.ak"></span><button @click="copy(createdKey.ak)">⧉</button></div></div>
               <div><div class="text-slate-500 text-xs">Secret Key</div><div class="font-mono bg-slate-100 rounded px-2 py-1 flex justify-between break-all"><span x-text="createdKey.sk"></span><button @click="copy(createdKey.sk)">⧉</button></div></div>
               <div><div class="text-slate-500 text-xs">Endpoint</div><div class="font-mono bg-slate-100 rounded px-2 py-1" x-text="ov.endpoint"></div></div>
-              <div class="flex justify-end"><button @click="createdKey=null; closeModal()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Fechar</button></div>
+              <div class="flex justify-end"><button @click="createdKey=null; closeModal()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.close}}</button></div>
             </div>
           </template>
         </div>
@@ -435,49 +440,49 @@ function admin_html(): string
 
       <template x-if="modal==='bucketSettings' && bs">
         <div class="space-y-4">
-          <div class="flex items-center"><div class="text-lg font-semibold flex-1">Configurar <span x-text="bs.name"></span></div><button @click="closeModal()" class="text-2xl leading-none text-slate-400">×</button></div>
+          <div class="flex items-center"><div class="text-lg font-semibold flex-1">{{bucket.configure}}: <span x-text="bs.name"></span></div><button @click="closeModal()" class="text-2xl leading-none text-slate-400">×</button></div>
           <div class="flex gap-1 border-b text-sm">
-            <template x-for="t in [['geral','Geral'],['cors','CORS'],['policy','Política']]">
+            <template x-for="t in [['geral', tr('bs.general')], ['cors', 'CORS'], ['policy', tr('bs.policy')]]">
               <button @click="bsTab=t[0]" class="px-3 py-2 -mb-px border-b-2" :class="bsTab===t[0]?'border-indigo-600 text-indigo-700':'border-transparent text-slate-500'" x-text="t[1]"></button>
             </template>
           </div>
           <div x-show="bsTab==='geral'" class="space-y-4 text-sm">
-            <label class="flex items-start gap-2"><input type="checkbox" x-model="bs.public" class="mt-1"><span><b>Leitura pública</b><br><span class="text-slate-500">Qualquer pessoa pode baixar e listar os arquivos pela URL <code x-text="ov.endpoint + '/' + bs.name + '/arquivo'"></code>, sem chave.</span></span></label>
-            <label class="block"><b>Apagar objetos automaticamente após</b>
-              <div class="flex items-center gap-2 mt-1"><input type="number" min="0" x-model.number="bs.expire_days" class="border rounded px-2 py-1 w-24"><span class="text-slate-500">dias (0 = nunca)</span></div></label>
+            <label class="flex items-start gap-2"><input type="checkbox" x-model="bs.public" class="mt-1"><span><b>{{common.public_read}}</b><br><span class="text-slate-500">{{bs.public_help}} <code x-text="ov.endpoint + '/' + bs.name + '/' + tr('bs.file')"></code></span></span></label>
+            <label class="block"><b>{{bs.expire}}</b>
+              <div class="flex items-center gap-2 mt-1"><input type="number" min="0" x-model.number="bs.expire_days" class="border rounded px-2 py-1 w-24"><span class="text-slate-500">{{bs.days}}</span></div></label>
             <div class="bg-slate-50 rounded-lg p-3 flex items-center gap-3">
-              <button @click="bucketStats()" class="px-3 py-1.5 rounded bg-white shadow-sm">Calcular uso</button>
-              <span x-show="bs.stats" x-text="bs.stats ? (bs.stats.count.toLocaleString('pt-BR') + ' objetos · ' + fmtSize(bs.stats.bytes) + (bs.stats.complete ? '' : ' (parcial)')) : ''"></span>
+              <button @click="bucketStats()" class="px-3 py-1.5 rounded bg-white shadow-sm">{{bs.calc}}</button>
+              <span x-show="bs.stats" x-text="bs.stats ? (tr('bs.stats', {count: bs.stats.count.toLocaleString(CFG.locale), size: fmtSize(bs.stats.bytes)}) + (bs.stats.complete ? '' : ' ' + tr('bs.partial'))) : ''"></span>
             </div>
             <div class="border border-red-200 rounded-lg p-3">
-              <div class="font-medium text-red-700 mb-1">Excluir bucket</div>
-              <label class="flex items-center gap-2 mb-2"><input type="checkbox" x-model="bs.force"> Apagar também todos os arquivos dentro dele</label>
-              <button @click="deleteBucket()" class="px-3 py-1.5 rounded bg-red-600 text-white">Excluir bucket</button>
+              <div class="font-medium text-red-700 mb-1">{{bs.delete}}</div>
+              <label class="flex items-center gap-2 mb-2"><input type="checkbox" x-model="bs.force"> {{bs.force}}</label>
+              <button @click="deleteBucket()" class="px-3 py-1.5 rounded bg-red-600 text-white">{{bs.delete}}</button>
             </div>
           </div>
           <div x-show="bsTab==='cors'" class="space-y-3 text-sm">
-            <p class="text-slate-500">Necessário para acessar o bucket direto do navegador (fetch, upload com URL pré-assinada etc.).</p>
+            <p class="text-slate-500">{{bs.cors_help}}</p>
             <template x-for="(r, i) in bs.cors" :key="i">
               <div class="border rounded-lg p-3 grid grid-cols-2 gap-2">
-                <label class="col-span-2">Origens <input x-model="r._origins" class="w-full border rounded px-2 py-1" placeholder="https://meusite.com, *"></label>
-                <label>Métodos <input x-model="r._methods" class="w-full border rounded px-2 py-1" placeholder="GET, PUT"></label>
-                <label>Cabeçalhos permitidos <input x-model="r._headers" class="w-full border rounded px-2 py-1" placeholder="*"></label>
-                <label>Cabeçalhos expostos <input x-model="r._expose" class="w-full border rounded px-2 py-1" placeholder="ETag"></label>
+                <label class="col-span-2">{{cors.origins}} <input x-model="r._origins" class="w-full border rounded px-2 py-1" placeholder="https://example.com, *"></label>
+                <label>{{cors.methods}} <input x-model="r._methods" class="w-full border rounded px-2 py-1" placeholder="GET, PUT"></label>
+                <label>{{cors.allowed}} <input x-model="r._headers" class="w-full border rounded px-2 py-1" placeholder="*"></label>
+                <label>{{cors.expose}} <input x-model="r._expose" class="w-full border rounded px-2 py-1" placeholder="ETag"></label>
                 <label>Max-Age (s) <input x-model="r.max_age" class="w-full border rounded px-2 py-1" placeholder="3600"></label>
-                <button @click="bs.cors.splice(i,1)" class="col-span-2 text-right text-red-600 text-xs">remover regra</button>
+                <button @click="bs.cors.splice(i,1)" class="col-span-2 text-right text-red-600 text-xs">{{cors.remove}}</button>
               </div>
             </template>
             <div class="flex gap-3">
-              <button @click="bs.cors.push({_origins:'*',_methods:'GET, PUT, POST, DELETE, HEAD',_headers:'*',_expose:'ETag',max_age:3600})" class="text-indigo-600">+ Regra que permite tudo</button>
-              <button @click="bs.cors.push({_origins:'',_methods:'GET',_headers:'',_expose:'',max_age:''})" class="text-indigo-600">+ Regra vazia</button>
+              <button @click="bs.cors.push({_origins:'*',_methods:'GET, PUT, POST, DELETE, HEAD',_headers:'*',_expose:'ETag',max_age:3600})" class="text-indigo-600">{{cors.allow_all}}</button>
+              <button @click="bs.cors.push({_origins:'',_methods:'GET',_headers:'',_expose:'',max_age:''})" class="text-indigo-600">{{cors.empty}}</button>
             </div>
           </div>
           <div x-show="bsTab==='policy'" class="space-y-2 text-sm">
-            <p class="text-slate-500">Política de bucket no formato da AWS (só é avaliado o acesso anônimo, com <code>Principal: "*"</code>). Ex.: liberar leitura só de <code>public/*</code>.</p>
+            <p class="text-slate-500">{{policy.help_html}}</p>
             <textarea x-model="bs.policy" class="w-full h-56 border rounded p-2 font-mono text-xs" placeholder='{"Version":"2012-10-17","Statement":[...]}'></textarea>
-            <button @click="bs.policy = examplePolicy(bs.name)" class="text-indigo-600">Inserir exemplo</button>
+            <button @click="bs.policy = examplePolicy(bs.name)" class="text-indigo-600">{{policy.example}}</button>
           </div>
-          <div class="flex justify-end gap-2 pt-2 border-t"><button @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button @click="saveBucketSettings()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Salvar</button></div>
+          <div class="flex justify-end gap-2 pt-2 border-t"><button @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button @click="saveBucketSettings()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.save}}</button></div>
         </div>
       </template>
     </div>
@@ -486,8 +491,8 @@ function admin_html(): string
   <!-- ============ UPLOAD QUEUE ============ -->
   <div x-show="queue.length" class="fixed bottom-4 right-4 z-40 w-96 bg-white rounded-xl shadow-xl overflow-hidden text-sm">
     <div class="flex items-center px-4 py-2 bg-slate-800 text-white">
-      <span class="flex-1">Envios (<span x-text="queue.filter(q=>q.status==='ok').length"></span>/<span x-text="queue.length"></span>)</span>
-      <button @click="queue = queue.filter(q => q.status==='uploading' || q.status==='waiting')" class="text-xs text-slate-300 hover:text-white">limpar concluídos</button>
+      <span class="flex-1" x-text="tr('queue.title', {done: queue.filter(q => q.status === 'ok').length, total: queue.length})"></span>
+      <button @click="queue = queue.filter(q => q.status==='uploading' || q.status==='waiting')" class="text-xs text-slate-300 hover:text-white">{{queue.clear}}</button>
     </div>
     <div class="max-h-64 overflow-y-auto divide-y">
       <template x-for="q in queue" :key="q.id">
@@ -510,6 +515,7 @@ function admin_html(): string
 
 <script>
 const CFG = __CFG__;
+function tr(k, p) { let s = CFG.T[k] ?? k; if (p) for (const n in p) s = s.split('{' + n + '}').join(p[n]); return s; }
 const API = CFG.base + '/api/';
 
 function app() {
@@ -558,7 +564,7 @@ function app() {
       let data = {};
       try { data = await r.json(); } catch (e) {}
       if (r.status === 401 && data.code === 'login') { this.user = null; throw new Error(data.error); }
-      if (!r.ok) throw new Error(data.error || ('Erro HTTP ' + r.status));
+      if (!r.ok) throw new Error(data.error || tr('err.http', {status: r.status}));
       return data;
     },
     toast(msg, error = false) {
@@ -621,11 +627,11 @@ function app() {
       return '📦';
     },
     fmtSize(n) { if (n == null) return '—'; const u = ['B','KB','MB','GB','TB']; let i = 0; n = Number(n); while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; },
-    fmtDate(ts) { return ts ? new Date(ts * 1000).toLocaleString('pt-BR') : '—'; },
+    fmtDate(ts) { return ts ? new Date(ts * 1000).toLocaleString(CFG.locale) : '—'; },
 
     async preview(f) {
       this.cur = f; this.curMeta = null; this.curText = ''; this.presigned = ''; this.modal = 'preview';
-      if (this.kind(f) === 'text') this.api('text', {bucket: this.bucket, key: f.key}).then(r => { if (this.cur === f) this.curText = r.text + (r.truncated ? '\n\n… (mostrando os primeiros 256 KB)' : ''); }).catch(e => this.curText = e.message);
+      if (this.kind(f) === 'text') this.api('text', {bucket: this.bucket, key: f.key}).then(r => { if (this.cur === f) this.curText = r.text + (r.truncated ? '\n\n' + tr('preview.truncated') : ''); }).catch(e => this.curText = e.message);
       try {
         const m = await this.api('head', {bucket: this.bucket, key: f.key});
         if (this.cur !== f) return;
@@ -647,7 +653,7 @@ function app() {
     },
     async saveMeta() {
       const meta = {}; this.metaForm.meta.forEach(r => { if (r.k.trim()) meta[r.k.trim()] = r.v; });
-      await this.run(() => this.api('meta_save', {bucket: this.bucket, key: this.cur.key, ct: this.metaForm.ct, public: this.metaForm.public, meta, headers: this.metaForm.headers}), 'Metadados salvos');
+      await this.run(() => this.api('meta_save', {bucket: this.bucket, key: this.cur.key, ct: this.metaForm.ct, public: this.metaForm.public, meta, headers: this.metaForm.headers}), tr('toast.meta_saved'));
       this.cur.ct = this.metaForm.ct; this.cur.public = this.metaForm.public;
     },
     async makePresign() {
@@ -657,21 +663,21 @@ function app() {
     async copyLink(f) {
       const pub = (this.ov.buckets.find(b => b.name === this.bucket) || {}).public || f.public;
       const r = await this.run(() => this.api('presign', {bucket: this.bucket, key: f.key, expires: 604800}));
-      await this.copy(pub ? r.public_url : r.url, pub ? 'Link público copiado' : 'Link temporário (7 dias) copiado');
+      await this.copy(pub ? r.public_url : r.url, pub ? tr('toast.public_link') : tr('toast.temp_link'));
     },
-    async copy(text, msg = 'Copiado') {
+    async copy(text, msg = tr('toast.copied')) {
       try { await navigator.clipboard.writeText(text); this.toast(msg); }
-      catch (e) { window.prompt('Copie:', text); }
+      catch (e) { window.prompt(tr('prompt.copy'), text); }
     },
     downloadSelected() {
       this.selected.forEach((k, i) => setTimeout(() => { const a = document.createElement('a'); a.href = this.downloadUrl({key: k}); a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }, i * 400));
     },
     async deleteKeys(keys) {
       const folders = keys.filter(k => k.endsWith('/')).length;
-      const msg = keys.length === 1 ? ('Excluir "' + keys[0] + '"' + (folders ? ' e todo o conteúdo da pasta' : '') + '?') : ('Excluir ' + keys.length + ' itens?');
+      const msg = keys.length === 1 ? tr(folders ? 'confirm.delete_folder' : 'confirm.delete_one', {name: keys[0]}) : tr('confirm.delete_many', {n: keys.length});
       if (!confirm(msg)) return;
       const r = await this.run(() => this.api('delete', {bucket: this.bucket, keys}));
-      this.toast(r.deleted + ' objeto(s) excluído(s)');
+      this.toast(tr('toast.deleted', {n: r.deleted}));
       if (this.modal === 'preview') this.closeModal();
       this.reload();
     },
@@ -681,7 +687,7 @@ function app() {
     },
     openRename(key) { this.renameFrom = key; this.renameTo = key; this.modal = 'rename'; },
     async doRename() {
-      await this.run(() => this.api('rename', {bucket: this.bucket, from: this.renameFrom, to: this.renameTo}), 'Movido');
+      await this.run(() => this.api('rename', {bucket: this.bucket, from: this.renameFrom, to: this.renameTo}), tr('toast.moved'));
       this.closeModal(); this.reload();
     },
     openModal(m) { this.modal = m; },
@@ -756,16 +762,16 @@ function app() {
         x.onload = () => {
           if (x.status >= 200 && x.status < 300) return resolve();
           let msg = 'HTTP ' + x.status; try { msg = JSON.parse(x.responseText).error || msg; } catch (e) {}
-          const err = new Error(x.status === 413 ? 'Parte grande demais para o servidor' : msg); err.status = x.status; reject(err);
+          const err = new Error(x.status === 413 ? tr('up.too_big') : msg); err.status = x.status; reject(err);
         };
-        x.onerror = () => { const err = new Error('Falha de rede'); err.status = 0; reject(err); };
+        x.onerror = () => { const err = new Error(tr('up.network')); err.status = 0; reject(err); };
         x.send(blob);
       });
     },
 
     // ---------- buckets
     async createBucket() {
-      await this.run(() => this.api('bucket_create', this.bucketForm), 'Bucket criado');
+      await this.run(() => this.api('bucket_create', this.bucketForm), tr('toast.bucket_created'));
       const name = this.bucketForm.name; this.bucketForm = {name: '', public: false}; this.closeModal();
       await this.loadOverview(); this.openBucket(name);
     },
@@ -780,13 +786,13 @@ function app() {
       const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
       const body = {name: this.bs.name, public: this.bs.public, policy: this.bs.policy, expire_days: this.bs.expire_days,
         cors: this.bs.cors.map(c => ({origins: split(c._origins), methods: split(c._methods), headers: split(c._headers), expose: split(c._expose), max_age: c.max_age}))};
-      await this.run(() => this.api('bucket_save', body), 'Configurações salvas');
+      await this.run(() => this.api('bucket_save', body), tr('toast.settings_saved'));
       this.closeModal(); this.loadOverview();
     },
     async bucketStats() { this.bs.stats = await this.run(() => this.api('bucket_stats', {name: this.bs.name})); },
     async deleteBucket() {
-      if (!confirm('Excluir o bucket "' + this.bs.name + '"' + (this.bs.force ? ' E TODOS OS ARQUIVOS' : '') + '? Não dá para desfazer.')) return;
-      await this.run(() => this.api('bucket_delete', {name: this.bs.name, force: this.bs.force}), 'Bucket excluído');
+      if (!confirm(tr(this.bs.force ? 'confirm.delete_bucket_all' : 'confirm.delete_bucket', {name: this.bs.name}))) return;
+      await this.run(() => this.api('bucket_delete', {name: this.bs.name, force: this.bs.force}), tr('toast.bucket_deleted'));
       this.closeModal(); this.view = 'home'; this.setHash(); this.loadOverview();
     },
     examplePolicy(b) {
@@ -799,10 +805,10 @@ function app() {
       const r = await this.run(() => this.api('key_create', this.keyForm));
       this.createdKey = r.key; this.loadKeys(); this.loadOverview();
     },
-    async updateKey(k, patch) { await this.run(() => this.api('key_update', {ak: k.ak, ...patch}), 'Chave atualizada'); this.loadKeys(); },
+    async updateKey(k, patch) { await this.run(() => this.api('key_update', {ak: k.ak, ...patch}), tr('toast.key_updated')); this.loadKeys(); },
     async deleteKey(k) {
-      if (!confirm('Excluir a chave "' + k.name + '" (' + k.ak + ')? Clientes usando ela vão parar de funcionar.')) return;
-      await this.run(() => this.api('key_delete', {ak: k.ak}), 'Chave excluída'); this.loadKeys(); this.loadOverview();
+      if (!confirm(tr('confirm.delete_key', {name: k.name, ak: k.ak}))) return;
+      await this.run(() => this.api('key_delete', {ak: k.ak}), tr('toast.key_deleted')); this.loadKeys(); this.loadOverview();
     },
 
     // ---------- settings
@@ -813,27 +819,27 @@ function app() {
       if (!this.keys.length) this.api('keys').then(r => this.keys = r.keys).catch(() => {});
     },
     snippet() {
-      const k = this.keys.find(k => k.active) || {ak: 'SUA_ACCESS_KEY', sk: 'SEU_SECRET'};
-      const ep = this.ov.endpoint, rg = this.ov.region, b = (this.ov.buckets[0] || {}).name || 'meu-bucket';
+      const k = this.keys.find(k => k.active) || {ak: 'YOUR_ACCESS_KEY', sk: 'YOUR_SECRET_KEY'};
+      const ep = this.ov.endpoint, rg = this.ov.region, b = (this.ov.buckets[0] || {}).name || 'my-bucket';
       switch (this.snippetTab) {
-        case 'aws': return `aws configure set aws_access_key_id ${k.ak} --profile s3php\naws configure set aws_secret_access_key ${k.sk} --profile s3php\naws configure set region ${rg} --profile s3php\naws configure set s3.addressing_style path --profile s3php\n\naws --profile s3php --endpoint-url ${ep} s3 ls\naws --profile s3php --endpoint-url ${ep} s3 cp foto.jpg s3://${b}/\naws --profile s3php --endpoint-url ${ep} s3 sync ./pasta s3://${b}/pasta`;
-        case 'rclone': return `# ~/.config/rclone/rclone.conf\n[s3php]\ntype = s3\nprovider = Other\naccess_key_id = ${k.ak}\nsecret_access_key = ${k.sk}\nregion = ${rg}\nendpoint = ${ep}\nforce_path_style = true\n\n# uso\nrclone ls s3php:${b}\nrclone copy ./pasta s3php:${b}/pasta`;
-        case 'python': return `import boto3\nfrom botocore.config import Config\n\ns3 = boto3.client(\n    "s3",\n    endpoint_url="${ep}",\n    aws_access_key_id="${k.ak}",\n    aws_secret_access_key="${k.sk}",\n    region_name="${rg}",\n    config=Config(s3={"addressing_style": "path"}),\n)\ns3.upload_file("foto.jpg", "${b}", "foto.jpg")\nprint(s3.list_objects_v2(Bucket="${b}").get("Contents", []))`;
-        case 'js': return `import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";\n\nconst s3 = new S3Client({\n  endpoint: "${ep}",\n  region: "${rg}",\n  forcePathStyle: true,\n  requestChecksumCalculation: "WHEN_REQUIRED", // necessário em hospedagens com PHP-FPM\n  credentials: { accessKeyId: "${k.ak}", secretAccessKey: "${k.sk}" },\n});\nawait s3.send(new PutObjectCommand({ Bucket: "${b}", Key: "ola.txt", Body: "Olá!" }));`;
-        case 'php': return `$s3 = new Aws\\S3\\S3Client([\n    'version' => 'latest',\n    'region' => '${rg}',\n    'endpoint' => '${ep}',\n    'use_path_style_endpoint' => true,\n    'credentials' => ['key' => '${k.ak}', 'secret' => '${k.sk}'],\n]);\n$s3->putObject(['Bucket' => '${b}', 'Key' => 'ola.txt', 'Body' => 'Olá!']);`;
+        case 'aws': return `aws configure set aws_access_key_id ${k.ak} --profile s3php\naws configure set aws_secret_access_key ${k.sk} --profile s3php\naws configure set region ${rg} --profile s3php\naws configure set s3.addressing_style path --profile s3php\n\naws --profile s3php --endpoint-url ${ep} s3 ls\naws --profile s3php --endpoint-url ${ep} s3 cp photo.jpg s3://${b}/\naws --profile s3php --endpoint-url ${ep} s3 sync ./folder s3://${b}/folder`;
+        case 'rclone': return `# ~/.config/rclone/rclone.conf\n[s3php]\ntype = s3\nprovider = Other\naccess_key_id = ${k.ak}\nsecret_access_key = ${k.sk}\nregion = ${rg}\nendpoint = ${ep}\nforce_path_style = true\n\n# ${tr('snip.usage')}\nrclone ls s3php:${b}\nrclone copy ./folder s3php:${b}/folder`;
+        case 'python': return `import boto3\nfrom botocore.config import Config\n\ns3 = boto3.client(\n    "s3",\n    endpoint_url="${ep}",\n    aws_access_key_id="${k.ak}",\n    aws_secret_access_key="${k.sk}",\n    region_name="${rg}",\n    config=Config(s3={"addressing_style": "path"}),\n)\ns3.upload_file("photo.jpg", "${b}", "photo.jpg")\nprint(s3.list_objects_v2(Bucket="${b}").get("Contents", []))`;
+        case 'js': return `import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";\n\nconst s3 = new S3Client({\n  endpoint: "${ep}",\n  region: "${rg}",\n  forcePathStyle: true,\n  requestChecksumCalculation: "WHEN_REQUIRED", // ${tr('snip.fpm')}\n  credentials: { accessKeyId: "${k.ak}", secretAccessKey: "${k.sk}" },\n});\nawait s3.send(new PutObjectCommand({ Bucket: "${b}", Key: "hello.txt", Body: "Hello!" }));`;
+        case 'php': return `$s3 = new Aws\\S3\\S3Client([\n    'version' => 'latest',\n    'region' => '${rg}',\n    'endpoint' => '${ep}',\n    'use_path_style_endpoint' => true,\n    'credentials' => ['key' => '${k.ak}', 'secret' => '${k.sk}'],\n]);\n$s3->putObject(['Bucket' => '${b}', 'Key' => 'hello.txt', 'Body' => 'Hello!']);`;
       }
     },
     async changePassword() {
-      await this.run(() => this.api('password', this.pwForm), 'Senha alterada');
+      await this.run(() => this.api('password', this.pwForm), tr('toast.pw_changed'));
       this.user = this.pwForm.user || this.user; this.pwForm.old = ''; this.pwForm.new = '';
     },
     async runGc() {
       const r = await this.run(() => this.api('gc'));
-      this.toast(r.busy ? 'Já existe uma limpeza em andamento' : `Limpeza: ${r.tmp} temporários, ${r.multipart} multipart, ${r.expired} expirados, ${r.thumbs} miniaturas`);
+      this.toast(r.busy ? tr('toast.gc_busy') : tr('toast.gc_done', {tmp: r.tmp, mp: r.multipart, exp: r.expired, th: r.thumbs}));
       this.loadSettings();
     },
     async abortUpload(u) {
-      await this.run(() => this.api('up_abort', {id: u.id}), 'Envio cancelado'); this.loadSettings();
+      await this.run(() => this.api('up_abort', {id: u.id}), tr('toast.upload_cancelled')); this.loadSettings();
     },
   };
 }

@@ -47,15 +47,15 @@ function setup_checks(): array
     $app = app_dir();
     $disabled = array_map('trim', explode(',', (string)ini_get('disable_functions')));
     $c = [];
-    $c[] = ['PHP 8.1 ou mais novo', version_compare(PHP_VERSION, '8.1.0', '>='), 'Versão atual: ' . PHP_VERSION, true];
-    foreach (['hash', 'json', 'simplexml', 'pcre'] as $ext) $c[] = ["Extensão $ext", extension_loaded($ext), '', true];
-    $c[] = ['Extensão mbstring', extension_loaded('mbstring'), 'Opcional', false];
-    $c[] = ['Extensão GD (miniaturas no painel)', extension_loaded('gd'), 'Opcional: sem ela o painel mostra ícones no lugar das miniaturas', false];
-    $c[] = ['Pasta do script gravável (para criar config.php)', is_writable($app), $app, false];
-    $c[] = ['set_time_limit liberado', !in_array('set_time_limit', $disabled, true), 'Uploads e downloads grandes podem ser interrompidos em ' . ini_get('max_execution_time') . 's', false];
-    $c[] = ['memory_limit', true, (string)ini_get('memory_limit') . ' (o servidor usa memória constante; 64M bastam)', false];
+    $c[] = [t('chk.php'), version_compare(PHP_VERSION, '8.1.0', '>='), t('chk.php_cur', ['v' => PHP_VERSION]), true];
+    foreach (['hash', 'json', 'simplexml', 'pcre'] as $ext) $c[] = [t('chk.ext', ['ext' => $ext]), extension_loaded($ext), '', true];
+    $c[] = [t('chk.ext', ['ext' => 'mbstring']), extension_loaded('mbstring'), t('chk.optional'), false];
+    $c[] = [t('chk.gd'), extension_loaded('gd'), t('chk.gd_note'), false];
+    $c[] = [t('chk.writable'), is_writable($app), $app, false];
+    $c[] = [t('chk.time_limit'), !in_array('set_time_limit', $disabled, true), t('chk.time_limit_note', ['s' => ini_get('max_execution_time')]), false];
+    $c[] = ['memory_limit', true, t('chk.memory_note', ['v' => (string)ini_get('memory_limit')]), false];
     $free = @disk_free_space($app);
-    $c[] = ['Espaço livre em disco', $free === false || $free > 100 * 1048576, $free === false ? 'desconhecido' : human_bytes($free), false];
+    $c[] = [t('chk.disk'), $free === false || $free > 100 * 1048576, $free === false ? t('setup.unknown') : human_bytes($free), false];
     return $c;
 }
 
@@ -73,24 +73,24 @@ function setup_default_data_dir(): string
 function setup_install(array $in): array
 {
     $cfgFile = app_dir() . '/config.php';
-    if (is_file($cfgFile)) throw new RuntimeException('Já instalado.');
-    foreach (setup_checks() as [$name, $ok, , $required]) if ($required && !$ok) throw new RuntimeException("Requisito não atendido: $name");
+    if (is_file($cfgFile)) throw new RuntimeException(t('err.installed'));
+    foreach (setup_checks() as [$name, $ok, , $required]) if ($required && !$ok) throw new RuntimeException(t('err.requirement', ['name' => $name]));
 
     $dataDir = rtrim(trim((string)($in['data_dir'] ?? '')), '/');
     $user = trim((string)($in['user'] ?? ''));
     $pass = (string)($in['pass'] ?? '');
     $region = trim((string)($in['region'] ?? 'us-east-1')) ?: 'us-east-1';
-    if ($dataDir === '') throw new RuntimeException('Informe a pasta de dados.');
+    if ($dataDir === '') throw new RuntimeException(t('err.data_dir_empty'));
     if ($dataDir[0] !== '/' && !preg_match('#^[A-Za-z]:[\\\\/]#', $dataDir)) $dataDir = app_dir() . '/' . $dataDir;
-    if ($user === '' || !preg_match('/^[A-Za-z0-9_.@-]{3,64}$/', $user)) throw new RuntimeException('Usuário inválido (3 a 64 caracteres: letras, números, _ . @ -).');
-    if (strlen($pass) < 8) throw new RuntimeException('A senha precisa ter pelo menos 8 caracteres.');
-    if (!preg_match('/^[a-z0-9-]{2,32}$/', $region)) throw new RuntimeException('Região inválida (ex.: us-east-1).');
+    if ($user === '' || !preg_match('/^[A-Za-z0-9_.@-]{3,64}$/', $user)) throw new RuntimeException(t('err.bad_user'));
+    if (strlen($pass) < 8) throw new RuntimeException(t('err.pass_min'));
+    if (!preg_match('/^[a-z0-9-]{2,32}$/', $region)) throw new RuntimeException(t('err.bad_region'));
 
-    if (!is_dir($dataDir) && !@mkdir($dataDir, 0755, true)) throw new RuntimeException("Não foi possível criar a pasta $dataDir. Crie-a pelo gerenciador de arquivos e dê permissão de escrita.");
-    if (!is_writable($dataDir)) throw new RuntimeException("A pasta $dataDir não tem permissão de escrita.");
+    if (!is_dir($dataDir) && !@mkdir($dataDir, 0755, true)) throw new RuntimeException(t('err.mkdir', ['dir' => $dataDir]));
+    if (!is_writable($dataDir)) throw new RuntimeException(t('err.not_writable', ['dir' => $dataDir]));
     $dataDir = realpath($dataDir) ?: $dataDir;
     if (!dir_is_empty($dataDir) && !is_file($dataDir . '/keys.json') && !is_dir($dataDir . '/buckets')) {
-        throw new RuntimeException("A pasta $dataDir já tem arquivos. Use uma pasta vazia (ou a pasta de dados de uma instalação anterior).");
+        throw new RuntimeException(t('err.not_empty', ['dir' => $dataDir]));
     }
     foreach (['buckets', 'multipart', 'tmp', 'locks', 'thumbs'] as $d) @mkdir("$dataDir/$d", 0755, true);
     // Block direct web access to the data folder (Apache/LiteSpeed and IIS).
@@ -153,21 +153,24 @@ function setup_page(): void
         'viaIndex' => Req::$viaIndex,
         'script' => $_SERVER['SCRIPT_NAME'] ?? '/index.php',
         'blocked' => $blocked,
-    ], JSON_UNESCAPED_SLASHES);
+        'T' => i18n_strings(),
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
     $dataDir = h(setup_default_data_dir());
-    $server = h($_SERVER['SERVER_SOFTWARE'] ?? 'desconhecido');
+    $server = h($_SERVER['SERVER_SOFTWARE'] ?? t('setup.unknown'));
+    $htmlLang = S3PHP_LOCALES[ui_lang()];
+    $langSelect = i18n_select('text-sm text-slate-500 bg-white border rounded px-2 py-1');
     $version = S3PHP_VERSION;
-    echo <<<HTML
+    $html = <<<HTML
 <!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S3PHP · Instalação</title><script src="https://cdn.tailwindcss.com"></script></head>
+<html lang="$htmlLang"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S3PHP · {{setup.title}}</title><script src="https://cdn.tailwindcss.com"></script></head>
 <body class="bg-slate-100 text-slate-800">
 <div class="max-w-2xl mx-auto py-10 px-4 space-y-6">
-  <div><div class="text-3xl font-bold">S3<span class="text-indigo-600">PHP</span> <span class="text-sm text-slate-400 font-normal">v$version</span></div>
-  <p class="text-slate-500">Transforme esta hospedagem numa API compatível com S3. Este assistente aparece só uma vez.</p></div>
+  <div class="flex items-start gap-4"><div class="flex-1"><div class="text-3xl font-bold">S3<span class="text-indigo-600">PHP</span> <span class="text-sm text-slate-400 font-normal">v$version</span></div>
+  <p class="text-slate-500">{{setup.intro}}</p></div>$langSelect</div>
 
   <div class="bg-white rounded-xl shadow-sm p-5">
-    <div class="font-semibold mb-2">1. Verificação do servidor <span class="text-xs text-slate-400 font-normal">($server)</span></div>
+    <div class="font-semibold mb-2">{{setup.step1}} <span class="text-xs text-slate-400 font-normal">($server)</span></div>
     <table class="w-full text-sm">$rows
       <tbody id="probes"></tbody>
     </table>
@@ -175,24 +178,25 @@ function setup_page(): void
   </div>
 
   <form id="f" class="bg-white rounded-xl shadow-sm p-5 space-y-4">
-    <div class="font-semibold">2. Configuração</div>
-    <label class="block text-sm"><span class="font-medium">Pasta de dados</span>
+    <div class="font-semibold">{{setup.step2}}</div>
+    <label class="block text-sm"><span class="font-medium">{{sys.data_dir}}</span>
       <input name="data_dir" value="$dataDir" class="mt-1 w-full border rounded-lg px-3 py-2 font-mono text-sm" required>
-      <span class="text-xs text-slate-500">Onde os arquivos ficam. De preferência <b>fora</b> da pasta pública (public_html). Se ficar dentro, ela é protegida por .htaccess.</span></label>
+      <span class="text-xs text-slate-500">{{setup.data_dir_help_html}}</span></label>
     <div class="grid sm:grid-cols-2 gap-4">
-      <label class="block text-sm"><span class="font-medium">Usuário do painel</span><input name="user" value="admin" class="mt-1 w-full border rounded-lg px-3 py-2" required></label>
-      <label class="block text-sm"><span class="font-medium">Senha do painel</span><input name="pass" type="password" minlength="8" class="mt-1 w-full border rounded-lg px-3 py-2" required placeholder="mínimo 8 caracteres"></label>
+      <label class="block text-sm"><span class="font-medium">{{setup.user}}</span><input name="user" value="admin" class="mt-1 w-full border rounded-lg px-3 py-2" required></label>
+      <label class="block text-sm"><span class="font-medium">{{setup.pass}}</span><input name="pass" type="password" minlength="8" class="mt-1 w-full border rounded-lg px-3 py-2" required placeholder="{{setup.pass_ph}}"></label>
     </div>
-    <label class="block text-sm"><span class="font-medium">Região</span><input name="region" value="us-east-1" class="mt-1 w-40 border rounded-lg px-3 py-2">
-      <span class="text-xs text-slate-500 block">Só um rótulo: os clientes precisam usar a mesma. "us-east-1" é o padrão de quase todos.</span></label>
+    <label class="block text-sm"><span class="font-medium block">{{home.region}}</span><input name="region" value="us-east-1" class="mt-1 w-40 border rounded-lg px-3 py-2">
+      <span class="text-xs text-slate-500 block">{{setup.region_help}}</span></label>
     <p id="err" class="hidden text-sm text-red-600"></p>
-    <button id="go" class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-5 py-2 font-medium disabled:opacity-50">Instalar</button>
+    <button id="go" class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-5 py-2 font-medium disabled:opacity-50">{{setup.install}}</button>
   </form>
 
   <div id="done" class="hidden bg-white rounded-xl shadow-sm p-5 space-y-3 text-sm"></div>
 </div>
 <script>
 const V = $vars;
+function tr(k, p) { let s = V.T[k] ?? k; if (p) for (const n in p) s = s.split('{' + n + '}').join(p[n]); return s; }
 const root = V.viaIndex ? V.base.replace(/\/index\.php$/, '') : V.base;
 const probesEl = document.getElementById('probes');
 function row(ok, name, note) {
@@ -211,31 +215,31 @@ let endpointBase = root;
   const help = [];
   let r = await probe(root, 'PUT');
   let rewrite = r.status === 200;
-  row(rewrite, 'URLs amigáveis (mod_rewrite / .htaccess)', rewrite ? 'ok' : 'não funcionou: o endpoint vai usar /index.php no caminho');
+  row(rewrite, tr('probe.rewrite'), rewrite ? tr('probe.ok') : tr('probe.rewrite_fail'));
   if (!rewrite) {
     endpointBase = root + '/index.php';
     r = await probe(endpointBase, 'PUT');
-    help.push('Sem rewrite, use o endpoint <code>' + location.origin + endpointBase + '</code>. Alguns clientes não aceitam caminho no endpoint; ative o mod_rewrite (o .htaccess já vem pronto) ou configure o nginx conforme o README.');
+    help.push(tr('probe.rewrite_help_html', {ep: esc(location.origin + endpointBase)}));
   }
-  row(r.status === 200 && r.method === 'PUT' && r.len === 5, 'Método PUT com corpo', r.status === 200 ? 'ok' : 'bloqueado (HTTP ' + r.status + ')');
-  if (r.status !== 200) help.push('O servidor bloqueia PUT. Peça ao suporte da hospedagem para liberar os métodos PUT e DELETE (costuma ser regra do mod_security).');
+  row(r.status === 200 && r.method === 'PUT' && r.len === 5, tr('probe.put'), r.status === 200 ? tr('probe.ok') : tr('probe.blocked', {s: r.status}));
+  if (r.status !== 200) help.push(esc(tr('probe.put_help')));
   const authOk = r.status === 200 && (r.auth || '').includes('probe');
-  row(authOk, 'Cabeçalho Authorization chega ao PHP', authOk ? 'ok' : 'removido pelo servidor');
-  if (r.status === 200 && !authOk) help.push('O cabeçalho Authorization não chega ao PHP. O .htaccess incluído já tenta resolver isso; se continuar, peça ao suporte para habilitar <code>CGIPassAuth On</code>.');
+  row(authOk, tr('probe.auth'), authOk ? tr('probe.ok') : tr('probe.stripped'));
+  if (r.status === 200 && !authOk) help.push(tr('probe.auth_help_html'));
   if (r.sapi === 'fpm-fcgi' || r.sapi === 'cgi-fcgi') {
-    row(null, 'PHP via FastCGI (' + r.sapi + ')', 'uploads precisam de Content-Length');
-    help.push('O PHP roda via FastCGI, que não recebe corpos com "Transfer-Encoding: chunked". AWS CLI, boto3 e rclone funcionam normalmente. No AWS SDK para JavaScript, use <code>requestChecksumCalculation: "WHEN_REQUIRED"</code> (o exemplo do painel já traz isso).');
+    row(null, tr('probe.fcgi', {sapi: esc(r.sapi)}), tr('probe.fcgi_note'));
+    help.push(tr('probe.fcgi_help_html'));
   }
   try {
     const hd = await fetch(endpointBase + '/_setup/probe', {method: 'HEAD'});
     const cl = hd.headers.get('content-length');
-    row(!!cl && cl !== '0', 'Content-Length nas respostas HEAD', cl && cl !== '0' ? 'ok' : 'removido pelo servidor');
-    if (!cl || cl === '0') help.push('O servidor remove o Content-Length das respostas (comum em Apache + PHP-FPM sem mod_headers). Clientes S3 não vão saber o tamanho dos arquivos em HEAD. Peça ao suporte para ativar o <b>mod_headers</b> (o .htaccess incluído corrige o resto).');
+    row(!!cl && cl !== '0', tr('probe.head'), cl && cl !== '0' ? tr('probe.ok') : tr('probe.stripped'));
+    if (!cl || cl === '0') help.push(tr('probe.head_help_html'));
   } catch (e) {}
   const d = await probe(endpointBase, 'DELETE');
-  row(d.status === 200 && d.method === 'DELETE', 'Método DELETE', d.status === 200 ? 'ok' : 'bloqueado (HTTP ' + d.status + ')');
+  row(d.status === 200 && d.method === 'DELETE', tr('probe.delete'), d.status === 200 ? tr('probe.ok') : tr('probe.blocked', {s: d.status}));
   const clock = Math.abs(Date.now() - Date.parse((await fetch(location.href, {method: 'HEAD'})).headers.get('date') || new Date().toUTCString()));
-  row(clock < 600000 ? true : false, 'Relógio do servidor', clock < 600000 ? 'ok' : 'diferença de ' + Math.round(clock / 60000) + ' min: assinaturas S3 exigem menos de 15 min');
+  row(clock < 600000, tr('probe.clock'), clock < 600000 ? tr('probe.ok') : tr('probe.clock_off', {m: Math.round(clock / 60000)}));
   if (help.length) { const el = document.getElementById('probeHelp'); el.innerHTML = help.join('<br><br>'); el.classList.remove('hidden'); }
   if (V.blocked) { document.getElementById('go').disabled = true; }
 })();
@@ -243,26 +247,26 @@ let endpointBase = root;
 document.getElementById('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = document.getElementById('err'); err.classList.add('hidden');
-  const btn = document.getElementById('go'); btn.disabled = true; btn.textContent = 'Instalando…';
+  const btn = document.getElementById('go'); btn.disabled = true; btn.textContent = tr('setup.installing');
   const body = Object.fromEntries(new FormData(e.target));
   try {
     const r = await fetch(V.base + '/_setup/install', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || 'Erro');
+    if (!r.ok) throw new Error(j.error || tr('err.generic'));
     showDone(j);
-  } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Instalar'; }
+  } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = tr('setup.install'); }
 });
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]); }
 function showDone(j) {
   document.getElementById('f').classList.add('hidden');
   const ep = location.origin + endpointBase;
-  let h = '<div class="text-lg font-semibold">Instalado ✅</div>';
-  if (!j.written) h += '<div class="bg-amber-50 border border-amber-200 rounded p-3">Não consegui gravar o <b>config.php</b>. Crie o arquivo <code>config.php</code> ao lado do index.php com este conteúdo:<textarea readonly class="w-full h-48 font-mono text-xs border rounded mt-2 p-2">' + esc(j.config) + '</textarea></div>';
-  if (j.key) h += '<p>Guarde as credenciais da API (você também pode vê-las e criar outras no painel):</p>'
-    + '<div class="font-mono bg-slate-100 rounded p-3 space-y-1"><div>Endpoint: ' + esc(ep) + '</div><div>Região: ' + esc(j.region) + '</div><div>Access Key: ' + esc(j.key.ak) + '</div><div>Secret Key: ' + esc(j.key.sk) + '</div></div>'
-    + '<pre class="bg-slate-900 text-slate-100 text-xs rounded p-3 overflow-x-auto">aws configure set aws_access_key_id ' + esc(j.key.ak) + ' --profile s3php\\naws configure set aws_secret_access_key ' + esc(j.key.sk) + ' --profile s3php\\naws configure set region ' + esc(j.region) + ' --profile s3php\\naws --profile s3php --endpoint-url ' + esc(ep) + ' s3 mb s3://teste</pre>';
-  else if (j.reused) h += '<p>A pasta de dados já tinha chaves de uma instalação anterior: elas foram mantidas.</p>';
-  h += '<a href="' + esc(root + (endpointBase !== root ? '/index.php' : '') + '/_admin') + '" class="inline-block bg-indigo-600 text-white rounded-lg px-5 py-2">Abrir o painel</a>';
+  let h = '<div class="text-lg font-semibold">' + esc(tr('done.title')) + '</div>';
+  if (!j.written) h += '<div class="bg-amber-50 border border-amber-200 rounded p-3">' + tr('done.no_config_html') + '<textarea readonly class="w-full h-48 font-mono text-xs border rounded mt-2 p-2">' + esc(j.config) + '</textarea></div>';
+  if (j.key) h += '<p>' + esc(tr('done.keep')) + '</p>'
+    + '<div class="font-mono bg-slate-100 rounded p-3 space-y-1"><div>Endpoint: ' + esc(ep) + '</div><div>' + esc(tr('home.region')) + ': ' + esc(j.region) + '</div><div>Access Key: ' + esc(j.key.ak) + '</div><div>Secret Key: ' + esc(j.key.sk) + '</div></div>'
+    + '<pre class="bg-slate-900 text-slate-100 text-xs rounded p-3 overflow-x-auto">aws configure set aws_access_key_id ' + esc(j.key.ak) + ' --profile s3php\\naws configure set aws_secret_access_key ' + esc(j.key.sk) + ' --profile s3php\\naws configure set region ' + esc(j.region) + ' --profile s3php\\naws --profile s3php --endpoint-url ' + esc(ep) + ' s3 mb s3://test</pre>';
+  else if (j.reused) h += '<p>' + esc(tr('done.reused')) + '</p>';
+  h += '<a href="' + esc(root + (endpointBase !== root ? '/index.php' : '') + '/_admin') + '" class="inline-block bg-indigo-600 text-white rounded-lg px-5 py-2">' + esc(tr('done.open')) + '</a>';
   const el = document.getElementById('done'); el.innerHTML = h; el.classList.remove('hidden');
   document.getElementById('probes').closest('.bg-white').classList.add('hidden');
   el.scrollIntoView({behavior: 'smooth'});
@@ -270,4 +274,5 @@ function showDone(j) {
 </script>
 </body></html>
 HTML;
+    echo i18n_html($html);
 }

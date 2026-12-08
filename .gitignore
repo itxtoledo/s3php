@@ -1,0 +1,15 @@
+# Created by the setup wizard when running from the repo
+config.php
+config.php.tmp
+data/
+dev/config.php
+dev/data/
+
+# Test tooling
+.venv/
+venv/
+node_modules/
+tests/node_modules/
+tests/.run/
+
+.DS_Store

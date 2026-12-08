@@ -1,0 +1,33 @@
+# S3PHP: send every request to index.php and let the Authorization header through.
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  RewriteRule ^index\.php$ - [L]
+  RewriteRule ^ index.php [L]
+</IfModule>
+
+# Big uploads: do not let the server compress or buffer responses.
+<IfModule mod_deflate.c>
+  SetEnv no-gzip 1
+</IfModule>
+
+# config.php is PHP (never shown), but deny it anyway.
+<Files "config.php">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+</Files>
+
+# Apache + PHP-FPM (mod_proxy_fcgi) drops the Content-Length sent by PHP, and S3 clients
+# need it (HEAD requests in particular). PHP repeats it in X-S3php-Length; copy it back.
+<IfModule mod_headers.c>
+  Header set Content-Length "expr=%{resp:X-S3php-Length}" "expr=-n %{resp:X-S3php-Length}"
+  Header unset X-S3php-Length
+</IfModule>

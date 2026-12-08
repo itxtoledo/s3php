@@ -1,8 +1,328 @@
 <?php
 /*
- * S3PHP - S3-compatible object storage in one PHP file. Built 2026-12-08 13:13 UTC.
+ * S3PHP - S3-compatible object storage in one PHP file. Built 2026-12-08 13:54 UTC.
  * Upload index.php and .htaccess to any PHP 8.1+ host and open it in a browser.
  */
+
+/* ===== 00_i18n.php ===== */
+/*
+ * Translations for the admin panel and the setup wizard (the S3 API itself always answers in English).
+ *
+ * Language: the s3php_lang cookie, else the browser's Accept-Language, else English.
+ * Static HTML uses {{key}} placeholders, replaced on the server by i18n_html(); keys ending
+ * in _html are trusted markup, everything else is escaped. JavaScript uses tr(key, params)
+ * with the dictionary of the current language. Parameters are written as {name}.
+ *
+ * Dictionary format, one entry per line:  key | English | Português | Español | Русский | 中文
+ */
+
+const S3PHP_LANGS = ['en' => 'English', 'pt' => 'Português', 'es' => 'Español', 'ru' => 'Русский', 'zh' => '中文'];
+const S3PHP_LOCALES = ['en' => 'en-US', 'pt' => 'pt-BR', 'es' => 'es-ES', 'ru' => 'ru-RU', 'zh' => 'zh-CN'];
+
+function ui_lang(): string
+{
+    static $lang = null;
+    if ($lang !== null) return $lang;
+    $c = (string)($_COOKIE['s3php_lang'] ?? '');
+    if (isset(S3PHP_LANGS[$c])) return $lang = $c;
+    foreach (explode(',', (string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')) as $part) {
+        $code = strtolower(substr(trim($part), 0, 2));
+        if (isset(S3PHP_LANGS[$code])) return $lang = $code;
+    }
+    return $lang = 'en';
+}
+
+/** key => [en, pt, es, ru, zh] */
+function i18n_dict(): array
+{
+    static $dict = null;
+    if ($dict !== null) return $dict;
+    $dict = [];
+    foreach (explode("\n", i18n_source()) as $line) {
+        $line = trim($line);
+        if ($line === '' || $line[0] === '#') continue;
+        $cols = explode(' | ', $line);
+        $dict[array_shift($cols)] = $cols;
+    }
+    return $dict;
+}
+
+/** Strings of the current language, for the browser. */
+function i18n_strings(): array
+{
+    $i = array_search(ui_lang(), array_keys(S3PHP_LANGS), true);
+    $out = [];
+    foreach (i18n_dict() as $k => $cols) $out[$k] = $cols[$i] ?? $cols[0];
+    return $out;
+}
+
+function t(string $key, array $params = []): string
+{
+    $cols = i18n_dict()[$key] ?? null;
+    if ($cols === null) return $key;
+    $i = array_search(ui_lang(), array_keys(S3PHP_LANGS), true);
+    $s = $cols[$i] ?? $cols[0];
+    if ($params) {
+        $map = [];
+        foreach ($params as $k => $v) $map['{' . $k . '}'] = (string)$v;
+        $s = strtr($s, $map);
+    }
+    return $s;
+}
+
+/** Replaces {{key}} in a page. */
+function i18n_html(string $html): string
+{
+    return preg_replace_callback('/\{\{([a-z0-9_.]+)\}\}/', fn($m) => str_ends_with($m[1], '_html') ? t($m[1]) : h(t($m[1])), $html);
+}
+
+/** Language picker: stores the choice in a cookie and reloads the page. */
+function i18n_select(string $class): string
+{
+    $o = '';
+    foreach (S3PHP_LANGS as $code => $name) $o .= '<option value="' . $code . '"' . ($code === ui_lang() ? ' selected' : '') . '>' . h($name) . '</option>';
+    return '<select aria-label="' . h(t('lang.label')) . '" title="' . h(t('lang.label')) . '" class="' . h($class) . '"'
+        . ' onchange="document.cookie=\'s3php_lang=\'+this.value+\';path=/;max-age=31536000;samesite=lax\';location.reload()">' . $o . '</select>';
+}
+
+function i18n_source(): string
+{
+    return <<<'TXT'
+lang.label | Language | Idioma | Idioma | Язык | 语言
+
+# ---------- admin panel
+app.subtitle | Admin panel | Painel de administração | Panel de administración | Панель администратора | 管理面板
+login.user | Username | Usuário | Usuario | Имя пользователя | 用户名
+login.pass | Password | Senha | Contraseña | Пароль | 密码
+login.submit | Sign in | Entrar | Iniciar sesión | Войти | 登录
+nav.buckets | Buckets | Buckets | Buckets | Бакеты | 存储桶
+nav.new | + New | + Novo | + Nuevo | + Создать | + 新建
+nav.no_buckets | No buckets yet. | Nenhum bucket ainda. | Aún no hay buckets. | Бакетов пока нет. | 还没有存储桶。
+nav.logout | Sign out | Sair | Cerrar sesión | Выйти | 退出登录
+nav.settings | Settings | Configurações | Configuración | Настройки | 设置
+common.public_read | Public read | Leitura pública | Lectura pública | Публичное чтение | 公开读取
+common.public_badge | public | público | público | публичный | 公开
+common.download | Download | Baixar | Descargar | Скачать | 下载
+common.delete | Delete | Excluir | Eliminar | Удалить | 删除
+common.rename | Rename | Renomear | Renombrar | Переименовать | 重命名
+common.rename_move | Rename/move | Renomear/mover | Renombrar/mover | Переименовать/переместить | 重命名/移动
+common.copy | Copy | Copiar | Copiar | Копировать | 复制
+common.copy_link | Copy link | Copiar link | Copiar enlace | Копировать ссылку | 复制链接
+common.loading | Loading… | Carregando… | Cargando… | Загрузка… | 加载中…
+common.save | Save | Salvar | Guardar | Сохранить | 保存
+common.cancel | Cancel | Cancelar | Cancelar | Отмена | 取消
+common.create | Create | Criar | Crear | Создать | 创建
+common.close | Close | Fechar | Cerrar | Закрыть | 关闭
+common.none | None. | Nenhum. | Ninguno. | Нет. | 无。
+common.name_ph | name | nome | nombre | имя | 名称
+common.value_ph | value | valor | valor | значение | 值
+disk.free | Free: {free} | Livre: {free} | Libre: {free} | Свободно: {free} | 可用：{free}
+disk.free_of | Free: {free} of {total} | Livre: {free} de {total} | Libre: {free} de {total} | Свободно: {free} из {total} | 可用：{free}，共 {total}
+home.welcome | Welcome | Bem-vindo | Bienvenido | Добро пожаловать | 欢迎
+home.pick | Pick a bucket on the left or create a new one. | Escolha um bucket à esquerda ou crie um novo. | Elige un bucket a la izquierda o crea uno nuevo. | Выберите бакет слева или создайте новый. | 从左侧选择一个存储桶，或新建一个。
+home.free | Free space | Espaço livre | Espacio libre | Свободное место | 可用空间
+home.endpoint | S3 endpoint | Endpoint S3 | Endpoint S3 | Адрес S3 (endpoint) | S3 端点
+home.region | Region | Região | Región | Регион | 区域
+home.path_style | path-style addressing | endereçamento por caminho (path-style) | direccionamiento por ruta (path-style) | адресация по пути (path-style) | 路径式寻址（path-style）
+home.examples | Connection examples | Exemplos de conexão | Ejemplos de conexión | Примеры подключения | 连接示例
+bucket.configure | Configure | Configurar | Configurar | Настроить | 配置
+bucket.filter | Filter by prefix… | Filtrar por prefixo… | Filtrar por prefijo… | Фильтр по префиксу… | 按前缀筛选…
+bucket.grid | Grid | Grade | Cuadrícula | Сетка | 网格
+bucket.list | List | Lista | Lista | Список | 列表
+bucket.refresh | Refresh | Atualizar | Actualizar | Обновить | 刷新
+bucket.new_folder | New folder | Nova pasta | Nueva carpeta | Новая папка | 新建文件夹
+bucket.upload | Upload | Enviar | Subir | Загрузить | 上传
+bucket.selected | {n} selected | {n} selecionado(s) | {n} seleccionado(s) | Выбрано: {n} | 已选择 {n} 项
+bucket.clear_sel | Clear selection | Limpar seleção | Borrar selección | Снять выделение | 取消选择
+bucket.empty_html | Empty folder. Drag files here or click <b>Upload</b>. | Pasta vazia. Arraste arquivos para cá ou clique em <b>Enviar</b>. | Carpeta vacía. Arrastra archivos aquí o haz clic en <b>Subir</b>. | Папка пуста. Перетащите сюда файлы или нажмите <b>Загрузить</b>. | 文件夹为空。将文件拖到这里，或点击<b>上传</b>。
+bucket.load_more | Load more | Carregar mais | Cargar más | Загрузить ещё | 加载更多
+col.name | Name | Nome | Nombre | Имя | 名称
+col.size | Size | Tamanho | Tamaño | Размер | 大小
+col.modified | Modified | Modificado | Modificado | Изменён | 修改时间
+col.perm | Permission | Permissão | Permiso | Права | 权限
+col.buckets | Buckets | Buckets | Buckets | Бакеты | 存储桶
+col.active | Active | Ativa | Activa | Активен | 启用
+col.key | Key | Chave | Clave | Ключ | 对象键
+keys.title | API keys | Chaves de API | Claves de API | API-ключи | API 密钥
+keys.new | + New key | + Nova chave | + Nueva clave | + Новый ключ | + 新建密钥
+keys.help_html | Use the <b>Access Key</b> and <b>Secret</b> in any S3 client (AWS CLI, rclone, SDKs). To limit a key to some buckets, list their names separated by commas (<code>*</code> works as a wildcard, e.g. <code>photos-*</code>). | Use o <b>Access Key</b> e o <b>Secret</b> em qualquer cliente S3 (AWS CLI, rclone, SDKs). Restrinja por bucket com nomes separados por vírgula (aceita <code>*</code> como curinga, ex.: <code>fotos-*</code>). | Usa la <b>Access Key</b> y el <b>Secret</b> en cualquier cliente S3 (AWS CLI, rclone, SDKs). Para limitar una clave a ciertos buckets, escribe sus nombres separados por comas (<code>*</code> funciona como comodín, p. ej. <code>fotos-*</code>). | Используйте <b>Access Key</b> и <b>Secret</b> в любом S3-клиенте (AWS CLI, rclone, SDK). Чтобы ограничить ключ отдельными бакетами, перечислите их через запятую (<code>*</code> — подстановочный знак, например <code>photos-*</code>). | 在任何 S3 客户端（AWS CLI、rclone、SDK）中使用 <b>Access Key</b> 和 <b>Secret</b>。如需将密钥限制在部分存储桶，请用逗号分隔填写桶名（支持通配符 <code>*</code>，例如 <code>photos-*</code>）。
+keys.show | show | mostrar | mostrar | показать | 显示
+keys.hide | hide | ocultar | ocultar | скрыть | 隐藏
+keys.none | No keys. Create one to use the API. | Nenhuma chave. Crie uma para usar a API. | No hay claves. Crea una para usar la API. | Ключей нет. Создайте ключ, чтобы пользоваться API. | 没有密钥。创建一个即可使用 API。
+perm.rw | Read & write | Leitura e escrita | Lectura y escritura | Чтение и запись | 读写
+perm.ro | Read only | Somente leitura | Solo lectura | Только чтение | 只读
+settings.connect | How to connect | Como conectar | Cómo conectarse | Как подключиться | 如何连接
+settings.admin_account | Admin account | Conta do administrador | Cuenta de administrador | Учётная запись администратора | 管理员账户
+settings.cur_pass | Current password | Senha atual | Contraseña actual | Текущий пароль | 当前密码
+settings.new_pass | New password (min. 8) | Nova senha (mín. 8) | Nueva contraseña (mín. 8) | Новый пароль (мин. 8) | 新密码（至少 8 位）
+settings.maint | Maintenance | Manutenção | Mantenimiento | Обслуживание | 维护
+settings.run_gc | Run cleanup now | Executar limpeza agora | Ejecutar limpieza ahora | Запустить очистку | 立即清理
+settings.gc_help | Cleanup also runs on its own from time to time: it deletes temporary files, abandoned multipart uploads (older than 7 days), old thumbnails and objects expired by lifecycle rules. | A limpeza roda sozinha de vez em quando: apaga temporários, envios multipart abandonados (mais de 7 dias), miniaturas antigas e objetos expirados pelas regras de ciclo de vida. | La limpieza también se ejecuta sola de vez en cuando: borra archivos temporales, subidas multipart abandonadas (más de 7 días), miniaturas antiguas y objetos caducados por las reglas de ciclo de vida. | Очистка также периодически запускается сама: удаляет временные файлы, брошенные multipart-загрузки (старше 7 дней), старые миниатюры и объекты, срок которых истёк по правилам жизненного цикла. | 清理也会不定期自动运行：删除临时文件、废弃的分段上传（超过 7 天）、旧缩略图，以及按生命周期规则过期的对象。
+settings.pending | Pending multipart uploads | Envios multipart pendentes | Subidas multipart pendientes | Незавершённые multipart-загрузки | 未完成的分段上传
+settings.parts | {n} parts · {size} | {n} partes · {size} | {n} partes · {size} | частей: {n} · {size} | {n} 个分段 · {size}
+sys.title | System | Sistema | Sistema | Система | 系统
+sys.version | Version | Versão | Versión | Версия | 版本
+sys.server | Server | Servidor | Servidor | Сервер | 服务器
+sys.data_dir | Data folder | Pasta de dados | Carpeta de datos | Папка данных | 数据文件夹
+sys.upload_max | upload_max_filesize (form POST only) | upload_max_filesize (só POST de formulário) | upload_max_filesize (solo POST de formulario) | upload_max_filesize (только для POST-форм) | upload_max_filesize（仅限表单 POST）
+sys.thumbs | Thumbnails (GD) | Miniaturas (GD) | Miniaturas (GD) | Миниатюры (GD) | 缩略图（GD）
+sys.yes_webp | yes (WebP) | sim (WebP) | sí (WebP) | да (WebP) | 是（WebP）
+sys.yes_jpeg | yes (JPEG) | sim (JPEG) | sí (JPEG) | да (JPEG) | 是（JPEG）
+sys.unavailable | not available | não disponível | no disponible | недоступно | 不可用
+sys.disk | Disk | Disco | Disco | Диск | 磁盘
+sys.disk_free | {free} free of {total} | {free} livres de {total} | {free} libres de {total} | свободно {free} из {total} | 可用 {free}，共 {total}
+sys.errors | Recent errors | Últimos erros | Errores recientes | Последние ошибки | 最近的错误
+drop.to | Drop to upload to | Solte para enviar em | Suelta para subir a | Отпустите, чтобы загрузить в | 松开以上传到
+preview.none | No preview for this file type. | Sem pré-visualização para este tipo. | No hay vista previa para este tipo de archivo. | Предпросмотр для этого типа файлов недоступен. | 此文件类型无法预览。
+preview.open_full | Open full size | Abrir inteiro | Abrir completo | Открыть целиком | 打开原文件
+preview.truncated | … (showing the first 256 KB) | … (mostrando os primeiros 256 KB) | … (mostrando los primeros 256 KB) | … (показаны первые 256 КБ) | …（仅显示前 256 KB）
+meta.title | Metadata | Metadados | Metadatos | Метаданные | 元数据
+meta.cache_ph | e.g. public, max-age=86400 | ex.: public, max-age=86400 | p. ej. public, max-age=86400 | например, public, max-age=86400 | 例如 public, max-age=86400
+meta.public | Public read (public-read ACL) | Leitura pública (ACL public-read) | Lectura pública (ACL public-read) | Публичное чтение (ACL public-read) | 公开读取（public-read ACL）
+meta.add | + add | + adicionar | + añadir | + добавить | + 添加
+meta.save | Save metadata | Salvar metadados | Guardar metadatos | Сохранить метаданные | 保存元数据
+presign.title | Temporary link (presigned) | Link temporário (pré-assinado) | Enlace temporal (prefirmado) | Временная ссылка (presigned) | 临时链接（预签名）
+presign.15m | 15 minutes | 15 minutos | 15 minutos | 15 минут | 15 分钟
+presign.1h | 1 hour | 1 hora | 1 hora | 1 час | 1 小时
+presign.1d | 1 day | 1 dia | 1 día | 1 день | 1 天
+presign.7d | 7 days | 7 dias | 7 días | 7 дней | 7 天
+presign.make | Generate | Gerar | Generar | Создать | 生成
+newbucket.title | New bucket | Novo bucket | Nuevo bucket | Новый бакет | 新建存储桶
+newbucket.ph | bucket-name | nome-do-bucket | nombre-del-bucket | bucket-name | bucket-name
+newbucket.rules | 3 to 63 characters: lowercase letters, numbers, hyphens and dots. | 3 a 63 caracteres: letras minúsculas, números, hífen e ponto. | De 3 a 63 caracteres: letras minúsculas, números, guiones y puntos. | От 3 до 63 символов: строчные латинские буквы, цифры, дефис и точка. | 3 到 63 个字符：小写字母、数字、连字符和点。
+newbucket.public | Public read (anyone can download and list without a key) | Leitura pública (qualquer um pode baixar e listar sem chave) | Lectura pública (cualquiera puede descargar y listar sin clave) | Публичное чтение (кто угодно может скачивать файлы и смотреть список без ключа) | 公开读取（任何人无需密钥即可下载和列出）
+rename.title | Rename / move | Renomear / mover | Renombrar / mover | Переименовать / переместить | 重命名 / 移动
+rename.help | Full path inside the bucket. Use "/" to move to another folder. | Caminho completo dentro do bucket. Use "/" para mover para outra pasta. | Ruta completa dentro del bucket. Usa "/" para mover a otra carpeta. | Полный путь внутри бакета. Используйте «/», чтобы переместить в другую папку. | 存储桶内的完整路径。使用 “/” 可移动到其他文件夹。
+newkey.title | New API key | Nova chave de API | Nueva clave de API | Новый API-ключ | 新建 API 密钥
+newkey.name_ph | Name (e.g. server-backup) | Nome (ex.: backup-servidor) | Nombre (p. ej. backup-servidor) | Название (например, server-backup) | 名称（例如 server-backup）
+newkey.buckets_ph | Allowed buckets (* = all) | Buckets permitidos (* = todos) | Buckets permitidos (* = todos) | Разрешённые бакеты (* = все) | 允许的存储桶（* = 全部）
+newkey.created | Key created ✅ | Chave criada ✅ | Clave creada ✅ | Ключ создан ✅ | 密钥已创建 ✅
+bs.general | General | Geral | General | Общие | 常规
+bs.policy | Policy | Política | Política | Политика | 策略
+bs.public_help | Anyone can download and list the files without a key, at | Qualquer pessoa pode baixar e listar os arquivos sem chave, pela URL | Cualquiera puede descargar y listar los archivos sin clave, en la URL | Любой может скачивать и просматривать файлы без ключа по адресу | 任何人都可以无需密钥下载和列出文件，地址为
+bs.file | file | arquivo | archivo | file | file
+bs.expire | Automatically delete objects after | Apagar objetos automaticamente após | Eliminar objetos automáticamente después de | Автоматически удалять объекты через | 自动删除对象，保留时长
+bs.days | days (0 = never) | dias (0 = nunca) | días (0 = nunca) | дн. (0 = никогда) | 天（0 = 永不）
+bs.calc | Calculate usage | Calcular uso | Calcular uso | Посчитать объём | 计算用量
+bs.stats | {count} objects · {size} | {count} objetos · {size} | {count} objetos · {size} | объектов: {count} · {size} | {count} 个对象 · {size}
+bs.partial | (partial) | (parcial) | (parcial) | (частично) | （部分）
+bs.delete | Delete bucket | Excluir bucket | Eliminar bucket | Удалить бакет | 删除存储桶
+bs.force | Also delete all the files inside it | Apagar também todos os arquivos dentro dele | Eliminar también todos los archivos que contiene | Удалить также все файлы внутри | 同时删除其中的所有文件
+bs.cors_help | Needed to access the bucket straight from a browser (fetch, uploads with presigned URLs, etc.). | Necessário para acessar o bucket direto do navegador (fetch, upload com URL pré-assinada etc.). | Necesario para acceder al bucket directamente desde el navegador (fetch, subidas con URL prefirmada, etc.). | Нужно для доступа к бакету прямо из браузера (fetch, загрузка по presigned-ссылке и т. п.). | 从浏览器直接访问存储桶时需要（fetch、使用预签名 URL 上传等）。
+cors.origins | Origins | Origens | Orígenes | Источники (origins) | 来源
+cors.methods | Methods | Métodos | Métodos | Методы | 方法
+cors.allowed | Allowed headers | Cabeçalhos permitidos | Cabeceras permitidas | Разрешённые заголовки | 允许的标头
+cors.expose | Exposed headers | Cabeçalhos expostos | Cabeceras expuestas | Открытые заголовки | 公开的标头
+cors.remove | remove rule | remover regra | eliminar regla | удалить правило | 删除规则
+cors.allow_all | + Rule that allows everything | + Regra que permite tudo | + Regla que permite todo | + Правило «разрешить всё» | + 允许全部的规则
+cors.empty | + Empty rule | + Regra vazia | + Regla vacía | + Пустое правило | + 空规则
+policy.help_html | Bucket policy in AWS format (only anonymous access is evaluated, with <code>Principal: "*"</code>). E.g. allow reading only <code>public/*</code>. | Política de bucket no formato da AWS (só é avaliado o acesso anônimo, com <code>Principal: "*"</code>). Ex.: liberar leitura só de <code>public/*</code>. | Política de bucket en formato de AWS (solo se evalúa el acceso anónimo, con <code>Principal: "*"</code>). P. ej.: permitir leer solo <code>public/*</code>. | Политика бакета в формате AWS (учитывается только анонимный доступ, <code>Principal: "*"</code>). Например, разрешить чтение только из <code>public/*</code>. | AWS 格式的存储桶策略（仅评估匿名访问，即 <code>Principal: "*"</code>）。例如：只允许读取 <code>public/*</code>。
+policy.example | Insert example | Inserir exemplo | Insertar ejemplo | Вставить пример | 插入示例
+queue.title | Uploads ({done}/{total}) | Envios ({done}/{total}) | Subidas ({done}/{total}) | Загрузки ({done}/{total}) | 上传（{done}/{total}）
+queue.clear | clear finished | limpar concluídos | borrar terminados | убрать завершённые | 清除已完成
+err.http | HTTP error {status} | Erro HTTP {status} | Error HTTP {status} | Ошибка HTTP {status} | HTTP 错误 {status}
+err.generic | Error | Erro | Error | Ошибка | 错误
+toast.meta_saved | Metadata saved | Metadados salvos | Metadatos guardados | Метаданные сохранены | 元数据已保存
+toast.public_link | Public link copied | Link público copiado | Enlace público copiado | Публичная ссылка скопирована | 公开链接已复制
+toast.temp_link | Temporary link (7 days) copied | Link temporário (7 dias) copiado | Enlace temporal (7 días) copiado | Временная ссылка (7 дней) скопирована | 临时链接（7 天）已复制
+toast.copied | Copied | Copiado | Copiado | Скопировано | 已复制
+prompt.copy | Copy: | Copie: | Copia: | Скопируйте: | 请复制：
+confirm.delete_one | Delete "{name}"? | Excluir "{name}"? | ¿Eliminar "{name}"? | Удалить «{name}»? | 删除“{name}”？
+confirm.delete_folder | Delete "{name}" and everything inside the folder? | Excluir "{name}" e todo o conteúdo da pasta? | ¿Eliminar "{name}" y todo el contenido de la carpeta? | Удалить «{name}» и всё содержимое папки? | 删除“{name}”及该文件夹中的所有内容？
+confirm.delete_many | Delete {n} items? | Excluir {n} itens? | ¿Eliminar {n} elementos? | Удалить выбранные элементы ({n})? | 删除 {n} 项？
+toast.deleted | {n} object(s) deleted | {n} objeto(s) excluído(s) | {n} objeto(s) eliminado(s) | Удалено объектов: {n} | 已删除 {n} 个对象
+toast.moved | Moved | Movido | Movido | Перемещено | 已移动
+up.too_big | Part too large for the server | Parte grande demais para o servidor | Parte demasiado grande para el servidor | Часть слишком велика для сервера | 分段对服务器来说太大
+up.network | Network error | Falha de rede | Error de red | Ошибка сети | 网络错误
+toast.bucket_created | Bucket created | Bucket criado | Bucket creado | Бакет создан | 存储桶已创建
+toast.settings_saved | Settings saved | Configurações salvas | Configuración guardada | Настройки сохранены | 设置已保存
+confirm.delete_bucket | Delete bucket "{name}"? This can't be undone. | Excluir o bucket "{name}"? Não dá para desfazer. | ¿Eliminar el bucket "{name}"? No se puede deshacer. | Удалить бакет «{name}»? Это нельзя отменить. | 删除存储桶“{name}”？此操作无法撤销。
+confirm.delete_bucket_all | Delete bucket "{name}" AND ALL ITS FILES? This can't be undone. | Excluir o bucket "{name}" E TODOS OS ARQUIVOS? Não dá para desfazer. | ¿Eliminar el bucket "{name}" Y TODOS SUS ARCHIVOS? No se puede deshacer. | Удалить бакет «{name}» И ВСЕ ЕГО ФАЙЛЫ? Это нельзя отменить. | 删除存储桶“{name}”及其中所有文件？此操作无法撤销。
+toast.bucket_deleted | Bucket deleted | Bucket excluído | Bucket eliminado | Бакет удалён | 存储桶已删除
+toast.key_updated | Key updated | Chave atualizada | Clave actualizada | Ключ обновлён | 密钥已更新
+confirm.delete_key | Delete key "{name}" ({ak})? Clients using it will stop working. | Excluir a chave "{name}" ({ak})? Clientes usando ela vão parar de funcionar. | ¿Eliminar la clave "{name}" ({ak})? Los clientes que la usan dejarán de funcionar. | Удалить ключ «{name}» ({ak})? Клиенты, которые его используют, перестанут работать. | 删除密钥“{name}”（{ak}）？使用它的客户端将无法工作。
+toast.key_deleted | Key deleted | Chave excluída | Clave eliminada | Ключ удалён | 密钥已删除
+toast.pw_changed | Password changed | Senha alterada | Contraseña cambiada | Пароль изменён | 密码已修改
+toast.gc_busy | A cleanup is already running | Já existe uma limpeza em andamento | Ya hay una limpieza en curso | Очистка уже выполняется | 已有清理任务在运行
+toast.gc_done | Cleanup: {tmp} temporary files, {mp} multipart uploads, {exp} expired objects, {th} thumbnails | Limpeza: {tmp} temporários, {mp} multipart, {exp} expirados, {th} miniaturas | Limpieza: {tmp} temporales, {mp} multipart, {exp} caducados, {th} miniaturas | Очистка: временных файлов {tmp}, multipart-загрузок {mp}, истёкших объектов {exp}, миниатюр {th} | 清理完成：临时文件 {tmp} 个，分段上传 {mp} 个，过期对象 {exp} 个，缩略图 {th} 个
+toast.upload_cancelled | Upload cancelled | Envio cancelado | Subida cancelada | Загрузка отменена | 上传已取消
+snip.fpm | needed on PHP-FPM hosts | necessário em hospedagens com PHP-FPM | necesario en hostings con PHP-FPM | нужно на хостингах с PHP-FPM | PHP-FPM 主机上需要
+snip.usage | usage | uso | uso | использование | 用法
+
+# ---------- admin API errors
+err.too_many | Too many attempts. Wait 10 minutes. | Muitas tentativas. Aguarde 10 minutos. | Demasiados intentos. Espera 10 minutos. | Слишком много попыток. Подождите 10 минут. | 尝试次数过多，请等待 10 分钟。
+err.bad_login | Wrong username or password | Usuário ou senha inválidos | Usuario o contraseña incorrectos | Неверное имя пользователя или пароль | 用户名或密码错误
+err.session | Your session expired. Sign in again. | Sessão expirada. Entre novamente. | La sesión ha caducado. Inicia sesión de nuevo. | Сессия истекла. Войдите снова. | 会话已过期，请重新登录。
+err.unknown_action | Unknown action | Ação desconhecida | Acción desconocida | Неизвестное действие | 未知操作
+err.bucket_name | Invalid name. | Nome inválido. | Nombre no válido. | Недопустимое имя. | 名称无效。
+err.cors_rule | Each CORS rule needs at least one origin and one method | Cada regra CORS precisa de ao menos uma origem e um método | Cada regla CORS necesita al menos un origen y un método | В каждом правиле CORS должен быть хотя бы один источник и один метод | 每条 CORS 规则至少需要一个来源和一个方法
+err.policy_json | The policy must be valid JSON with a "Statement" | A política precisa ser um JSON válido com "Statement" | La política debe ser un JSON válido con "Statement" | Политика должна быть корректным JSON с полем "Statement" | 策略必须是包含 "Statement" 的有效 JSON
+err.not_found | Not found: {key} | Não encontrado: {key} | No encontrado: {key} | Не найдено: {key} | 未找到：{key}
+err.exists | Already exists: {key} | Já existe: {key} | Ya existe: {key} | Уже существует: {key} | 已存在：{key}
+err.move_failed | Could not move | Não foi possível mover | No se pudo mover | Не удалось переместить | 无法移动
+err.move_into_self | A folder can't be moved into itself | Não é possível mover uma pasta para dentro dela mesma | No se puede mover una carpeta dentro de sí misma | Нельзя переместить папку внутрь самой себя | 不能将文件夹移动到其自身内部
+err.part_missing | Part {n} not found | Parte {n} não encontrada | Parte {n} no encontrada | Часть {n} не найдена | 未找到分段 {n}
+err.key_not_found | Key not found | Chave não encontrada | Clave no encontrada | Ключ не найден | 未找到密钥
+err.wrong_pass | The current password is wrong | Senha atual incorreta | La contraseña actual es incorrecta | Неверный текущий пароль | 当前密码不正确
+err.pass_min | The password needs at least 8 characters. | A senha precisa ter pelo menos 8 caracteres. | La contraseña debe tener al menos 8 caracteres. | Пароль должен содержать не менее 8 символов. | 密码至少需要 8 个字符。
+
+# ---------- setup wizard
+setup.title | Setup | Instalação | Instalación | Установка | 安装
+setup.intro | Turn this web host into an S3-compatible API. This wizard only shows up once. | Transforme esta hospedagem numa API compatível com S3. Este assistente aparece só uma vez. | Convierte este hosting en una API compatible con S3. Este asistente aparece solo una vez. | Превратите этот хостинг в S3-совместимый API. Этот мастер показывается только один раз. | 将这台主机变成兼容 S3 的 API。此向导只会出现一次。
+setup.step1 | 1. Server check | 1. Verificação do servidor | 1. Comprobación del servidor | 1. Проверка сервера | 1. 服务器检查
+setup.step2 | 2. Configuration | 2. Configuração | 2. Configuración | 2. Настройка | 2. 配置
+setup.data_dir_help_html | Where the files are kept. Preferably <b>outside</b> the public folder (public_html). If it is inside, it gets protected by .htaccess. | Onde os arquivos ficam. De preferência <b>fora</b> da pasta pública (public_html). Se ficar dentro, ela é protegida por .htaccess. | Dónde se guardan los archivos. Preferiblemente <b>fuera</b> de la carpeta pública (public_html). Si queda dentro, se protege con .htaccess. | Где хранятся файлы. Лучше <b>вне</b> публичной папки (public_html). Если папка внутри, она защищается через .htaccess. | 文件的存放位置。最好放在公共目录（public_html）<b>之外</b>。如果放在里面，会由 .htaccess 保护。
+setup.user | Panel username | Usuário do painel | Usuario del panel | Имя пользователя панели | 面板用户名
+setup.pass | Panel password | Senha do painel | Contraseña del panel | Пароль панели | 面板密码
+setup.pass_ph | at least 8 characters | mínimo 8 caracteres | mínimo 8 caracteres | не менее 8 символов | 至少 8 个字符
+setup.region_help | Just a label: clients must use the same one. "us-east-1" is the default in almost all of them. | Só um rótulo: os clientes precisam usar a mesma. "us-east-1" é o padrão de quase todos. | Solo es una etiqueta: los clientes deben usar la misma. "us-east-1" es la predeterminada en casi todos. | Это просто метка: клиенты должны указывать тот же регион. «us-east-1» используется по умолчанию почти везде. | 只是一个标签：客户端必须使用相同的区域。几乎所有客户端默认都是 “us-east-1”。
+setup.install | Install | Instalar | Instalar | Установить | 安装
+setup.installing | Installing… | Instalando… | Instalando… | Установка… | 正在安装…
+setup.unknown | unknown | desconhecido | desconocido | неизвестно | 未知
+chk.php | PHP 8.1 or newer | PHP 8.1 ou mais novo | PHP 8.1 o posterior | PHP 8.1 или новее | PHP 8.1 或更高版本
+chk.php_cur | Current version: {v} | Versão atual: {v} | Versión actual: {v} | Текущая версия: {v} | 当前版本：{v}
+chk.ext | {ext} extension | Extensão {ext} | Extensión {ext} | Расширение {ext} | {ext} 扩展
+chk.optional | Optional | Opcional | Opcional | Необязательно | 可选
+chk.gd | GD extension (panel thumbnails) | Extensão GD (miniaturas no painel) | Extensión GD (miniaturas en el panel) | Расширение GD (миниатюры в панели) | GD 扩展（面板缩略图）
+chk.gd_note | Optional: without it the panel shows icons instead of thumbnails | Opcional: sem ela o painel mostra ícones no lugar das miniaturas | Opcional: sin ella el panel muestra iconos en lugar de miniaturas | Необязательно: без него панель показывает значки вместо миниатюр | 可选：没有它，面板会显示图标而不是缩略图
+chk.writable | Script folder is writable (to create config.php) | Pasta do script gravável (para criar config.php) | Carpeta del script con permiso de escritura (para crear config.php) | Папка скрипта доступна для записи (для config.php) | 脚本目录可写（用于创建 config.php）
+chk.time_limit | set_time_limit allowed | set_time_limit liberado | set_time_limit permitido | set_time_limit разрешён | 允许 set_time_limit
+chk.time_limit_note | Large uploads and downloads may be cut off after {s}s | Uploads e downloads grandes podem ser interrompidos em {s}s | Las subidas y descargas grandes pueden cortarse a los {s} s | Большие загрузки и скачивания могут прерваться через {s} с | 大文件上传和下载可能在 {s} 秒后中断
+chk.memory_note | {v} (the server uses constant memory; 64M is enough) | {v} (o servidor usa memória constante; 64M bastam) | {v} (el servidor usa memoria constante; 64M bastan) | {v} (сервер расходует постоянный объём памяти; 64M достаточно) | {v}（服务器内存占用恒定；64M 足够）
+chk.disk | Free disk space | Espaço livre em disco | Espacio libre en disco | Свободное место на диске | 可用磁盘空间
+err.installed | Already installed. | Já instalado. | Ya está instalado. | Уже установлено. | 已安装。
+err.requirement | Requirement not met: {name} | Requisito não atendido: {name} | Requisito no cumplido: {name} | Требование не выполнено: {name} | 未满足要求：{name}
+err.data_dir_empty | Enter the data folder. | Informe a pasta de dados. | Indica la carpeta de datos. | Укажите папку данных. | 请填写数据文件夹。
+err.bad_user | Invalid username (3 to 64 characters: letters, numbers, _ . @ -). | Usuário inválido (3 a 64 caracteres: letras, números, _ . @ -). | Usuario no válido (de 3 a 64 caracteres: letras, números, _ . @ -). | Недопустимое имя пользователя (3–64 символа: буквы, цифры, _ . @ -). | 用户名无效（3 到 64 个字符：字母、数字、_ . @ -）。
+err.bad_region | Invalid region (e.g. us-east-1). | Região inválida (ex.: us-east-1). | Región no válida (p. ej. us-east-1). | Недопустимый регион (например, us-east-1). | 区域无效（例如 us-east-1）。
+err.mkdir | Could not create the folder {dir}. Create it with your file manager and make it writable. | Não foi possível criar a pasta {dir}. Crie-a pelo gerenciador de arquivos e dê permissão de escrita. | No se pudo crear la carpeta {dir}. Créala con el administrador de archivos y dale permiso de escritura. | Не удалось создать папку {dir}. Создайте её через файловый менеджер и дайте права на запись. | 无法创建文件夹 {dir}。请用文件管理器创建它并设为可写。
+err.not_writable | The folder {dir} is not writable. | A pasta {dir} não tem permissão de escrita. | La carpeta {dir} no tiene permiso de escritura. | Папка {dir} недоступна для записи. | 文件夹 {dir} 不可写。
+err.not_empty | The folder {dir} already has files. Use an empty folder (or the data folder of a previous install). | A pasta {dir} já tem arquivos. Use uma pasta vazia (ou a pasta de dados de uma instalação anterior). | La carpeta {dir} ya tiene archivos. Usa una carpeta vacía (o la carpeta de datos de una instalación anterior). | В папке {dir} уже есть файлы. Используйте пустую папку (или папку данных от прошлой установки). | 文件夹 {dir} 中已有文件。请使用空文件夹（或之前安装的数据文件夹）。
+probe.ok | ok | ok | ok | ОК | 正常
+probe.rewrite | Friendly URLs (mod_rewrite / .htaccess) | URLs amigáveis (mod_rewrite / .htaccess) | URLs amigables (mod_rewrite / .htaccess) | ЧПУ (mod_rewrite / .htaccess) | 友好 URL（mod_rewrite / .htaccess）
+probe.rewrite_fail | didn't work: the endpoint will have /index.php in its path | não funcionou: o endpoint vai usar /index.php no caminho | no funcionó: el endpoint usará /index.php en la ruta | не работает: адрес будет содержать /index.php | 未生效：端点路径中将包含 /index.php
+probe.rewrite_help_html | Without rewrite, use the endpoint <code>{ep}</code>. Some clients don't accept a path in the endpoint: enable mod_rewrite (the .htaccess is ready) or set up nginx as shown in the README. | Sem rewrite, use o endpoint <code>{ep}</code>. Alguns clientes não aceitam caminho no endpoint; ative o mod_rewrite (o .htaccess já vem pronto) ou configure o nginx conforme o README. | Sin rewrite, usa el endpoint <code>{ep}</code>. Algunos clientes no aceptan una ruta en el endpoint; activa mod_rewrite (el .htaccess ya viene listo) o configura nginx como indica el README. | Без rewrite используйте адрес <code>{ep}</code>. Некоторые клиенты не принимают путь в адресе: включите mod_rewrite (.htaccess уже готов) или настройте nginx по README. | 没有 rewrite 时，请使用端点 <code>{ep}</code>。部分客户端不接受带路径的端点：请启用 mod_rewrite（.htaccess 已就绪），或按 README 配置 nginx。
+probe.put | PUT method with a body | Método PUT com corpo | Método PUT con cuerpo | Метод PUT с телом запроса | 带请求体的 PUT 方法
+probe.blocked | blocked (HTTP {s}) | bloqueado (HTTP {s}) | bloqueado (HTTP {s}) | заблокирован (HTTP {s}) | 被阻止（HTTP {s}）
+probe.put_help | The server blocks PUT. Ask your host's support to allow the PUT and DELETE methods (usually a mod_security rule). | O servidor bloqueia PUT. Peça ao suporte da hospedagem para liberar os métodos PUT e DELETE (costuma ser regra do mod_security). | El servidor bloquea PUT. Pide al soporte del hosting que permita los métodos PUT y DELETE (suele ser una regla de mod_security). | Сервер блокирует PUT. Попросите поддержку хостинга разрешить методы PUT и DELETE (обычно это правило mod_security). | 服务器阻止了 PUT。请联系主机商支持开放 PUT 和 DELETE 方法（通常是 mod_security 规则）。
+probe.auth | Authorization header reaches PHP | Cabeçalho Authorization chega ao PHP | La cabecera Authorization llega a PHP | Заголовок Authorization доходит до PHP | Authorization 标头能到达 PHP
+probe.stripped | removed by the server | removido pelo servidor | eliminado por el servidor | удаляется сервером | 被服务器移除
+probe.auth_help_html | The Authorization header doesn't reach PHP. The included .htaccess already tries to fix this; if it persists, ask support to enable <code>CGIPassAuth On</code>. | O cabeçalho Authorization não chega ao PHP. O .htaccess incluído já tenta resolver isso; se continuar, peça ao suporte para habilitar <code>CGIPassAuth On</code>. | La cabecera Authorization no llega a PHP. El .htaccess incluido ya intenta resolverlo; si persiste, pide al soporte que active <code>CGIPassAuth On</code>. | Заголовок Authorization не доходит до PHP. Прилагаемый .htaccess пытается это исправить; если не помогло, попросите поддержку включить <code>CGIPassAuth On</code>. | Authorization 标头无法到达 PHP。附带的 .htaccess 已尝试修复；如果问题仍在，请联系支持启用 <code>CGIPassAuth On</code>。
+probe.fcgi | PHP via FastCGI ({sapi}) | PHP via FastCGI ({sapi}) | PHP vía FastCGI ({sapi}) | PHP через FastCGI ({sapi}) | 通过 FastCGI 运行 PHP（{sapi}）
+probe.fcgi_note | uploads need Content-Length | uploads precisam de Content-Length | las subidas necesitan Content-Length | загрузкам нужен Content-Length | 上传需要 Content-Length
+probe.fcgi_help_html | PHP runs via FastCGI, which can't receive bodies sent with "Transfer-Encoding: chunked". AWS CLI, boto3 and rclone work normally. In the AWS SDK for JavaScript, use <code>requestChecksumCalculation: "WHEN_REQUIRED"</code> (the panel's example already includes it). | O PHP roda via FastCGI, que não recebe corpos com "Transfer-Encoding: chunked". AWS CLI, boto3 e rclone funcionam normalmente. No AWS SDK para JavaScript, use <code>requestChecksumCalculation: "WHEN_REQUIRED"</code> (o exemplo do painel já traz isso). | PHP se ejecuta vía FastCGI, que no recibe cuerpos enviados con "Transfer-Encoding: chunked". AWS CLI, boto3 y rclone funcionan con normalidad. En el AWS SDK para JavaScript, usa <code>requestChecksumCalculation: "WHEN_REQUIRED"</code> (el ejemplo del panel ya lo incluye). | PHP работает через FastCGI, который не принимает тела запросов с «Transfer-Encoding: chunked». AWS CLI, boto3 и rclone работают как обычно. В AWS SDK для JavaScript укажите <code>requestChecksumCalculation: "WHEN_REQUIRED"</code> (пример в панели это уже содержит). | PHP 通过 FastCGI 运行，无法接收以 “Transfer-Encoding: chunked” 发送的请求体。AWS CLI、boto3 和 rclone 可正常使用。在 AWS SDK for JavaScript 中，请设置 <code>requestChecksumCalculation: "WHEN_REQUIRED"</code>（面板中的示例已包含）。
+probe.head | Content-Length in HEAD responses | Content-Length nas respostas HEAD | Content-Length en las respuestas HEAD | Content-Length в ответах HEAD | HEAD 响应中的 Content-Length
+probe.head_help_html | The server removes Content-Length from responses (common on Apache + PHP-FPM without mod_headers), so S3 clients won't know file sizes on HEAD. Ask support to enable <b>mod_headers</b> (the included .htaccess fixes the rest). | O servidor remove o Content-Length das respostas (comum em Apache + PHP-FPM sem mod_headers). Clientes S3 não vão saber o tamanho dos arquivos em HEAD. Peça ao suporte para ativar o <b>mod_headers</b> (o .htaccess incluído corrige o resto). | El servidor elimina el Content-Length de las respuestas (habitual en Apache + PHP-FPM sin mod_headers), así que los clientes S3 no sabrán el tamaño de los archivos en HEAD. Pide al soporte que active <b>mod_headers</b> (el .htaccess incluido corrige el resto). | Сервер удаляет Content-Length из ответов (типично для Apache + PHP-FPM без mod_headers), поэтому S3-клиенты не узнают размер файлов при HEAD. Попросите поддержку включить <b>mod_headers</b> (остальное исправит прилагаемый .htaccess). | 服务器会从响应中移除 Content-Length（在没有 mod_headers 的 Apache + PHP-FPM 上很常见），因此 S3 客户端在 HEAD 请求时无法得知文件大小。请联系支持启用 <b>mod_headers</b>（其余问题由附带的 .htaccess 解决）。
+probe.delete | DELETE method | Método DELETE | Método DELETE | Метод DELETE | DELETE 方法
+probe.clock | Server clock | Relógio do servidor | Reloj del servidor | Часы сервера | 服务器时钟
+probe.clock_off | off by {m} min: S3 signatures need less than 15 min | diferença de {m} min: assinaturas S3 exigem menos de 15 min | desfase de {m} min: las firmas S3 exigen menos de 15 min | расхождение {m} мин: для подписей S3 нужно меньше 15 мин | 相差 {m} 分钟：S3 签名要求误差小于 15 分钟
+done.title | Installed ✅ | Instalado ✅ | Instalado ✅ | Установлено ✅ | 安装完成 ✅
+done.no_config_html | Couldn't write <b>config.php</b>. Create a file named <code>config.php</code> next to index.php with this content: | Não consegui gravar o <b>config.php</b>. Crie o arquivo <code>config.php</code> ao lado do index.php com este conteúdo: | No se pudo escribir <b>config.php</b>. Crea el archivo <code>config.php</code> junto a index.php con este contenido: | Не удалось записать <b>config.php</b>. Создайте файл <code>config.php</code> рядом с index.php с таким содержимым: | 无法写入 <b>config.php</b>。请在 index.php 旁创建 <code>config.php</code> 文件，内容如下：
+done.keep | Save these API credentials (you can also see them and create more in the panel): | Guarde as credenciais da API (você também pode vê-las e criar outras no painel): | Guarda estas credenciales de la API (también puedes verlas y crear otras en el panel): | Сохраните учётные данные API (их также можно посмотреть и создать новые в панели): | 请保存以下 API 凭据（也可以在面板中查看并创建更多）：
+done.reused | The data folder already had keys from a previous install: they were kept. | A pasta de dados já tinha chaves de uma instalação anterior: elas foram mantidas. | La carpeta de datos ya tenía claves de una instalación anterior: se han conservado. | В папке данных уже были ключи от прошлой установки — они сохранены. | 数据文件夹中已有之前安装的密钥：已保留。
+done.open | Open the panel | Abrir o painel | Abrir el panel | Открыть панель | 打开面板
+TXT;
+}
 
 /* ===== 01_core.php ===== */
 /*
@@ -3128,12 +3448,12 @@ function admin_api(string $action): void
     }
 
     if ($action === 'login') {
-        if (auth_is_blocked()) throw s3err('SlowDown', ['Message' => 'Muitas tentativas. Aguarde 10 minutos.']);
+        if (auth_is_blocked()) throw s3err('SlowDown', ['Message' => t('err.too_many')]);
         $in = admin_input();
         $acc = admin_account();
         if (($in['user'] ?? '') !== ($acc['user'] ?? null) || !password_verify((string)($in['pass'] ?? ''), $acc['hash'] ?? '')) {
             auth_note_failure();
-            admin_json(['error' => 'Usuário ou senha inválidos'], 401);
+            admin_json(['error' => t('err.bad_login')], 401);
             return;
         }
         $exp = time() + 86400 * 7;
@@ -3148,12 +3468,12 @@ function admin_api(string $action): void
 
     $user = admin_current_user();
     if (!$user) {
-        admin_json(['error' => 'Sessão expirada. Entre novamente.', 'code' => 'login'], 401);
+        admin_json(['error' => t('err.session'), 'code' => 'login'], 401);
         return;
     }
     $fn = 'admin_api_' . preg_replace('/[^a-z_]/', '', $action);
     if (!function_exists($fn)) {
-        admin_json(['error' => 'Ação desconhecida'], 404);
+        admin_json(['error' => t('err.unknown_action')], 404);
         return;
     }
     $fn();
@@ -3203,7 +3523,7 @@ function admin_api_bucket_create(): void
 {
     $in = admin_input();
     $name = strtolower(trim((string)($in['name'] ?? '')));
-    if (!valid_bucket_name($name)) throw s3err('InvalidBucketName', ['Message' => 'Nome inválido: use 3 a 63 caracteres: letras minúsculas, números, "-" e "."']);
+    if (!valid_bucket_name($name)) throw s3err('InvalidBucketName', ['Message' => t('err.bucket_name') . ' ' . t('newbucket.rules')]);
     bucket_create($name, !empty($in['public']) ? ['acl' => 'public-read'] : []);
     admin_json(['ok' => true]);
 }
@@ -3248,7 +3568,7 @@ function admin_api_bucket_save(): void
                 'expose' => array_values(array_filter(array_map('trim', (array)($r['expose'] ?? [])))),
             ];
             if (isset($r['max_age']) && $r['max_age'] !== '') $rule['max_age'] = (int)$r['max_age'];
-            if (!$rule['origins'] || !$rule['methods']) throw s3err('InvalidArgument', ['Message' => 'Cada regra CORS precisa de ao menos uma origem e um método']);
+            if (!$rule['origins'] || !$rule['methods']) throw s3err('InvalidArgument', ['Message' => t('err.cors_rule')]);
             $rules[] = $rule;
         }
         if ($rules) $m['cors'] = $rules;
@@ -3259,7 +3579,7 @@ function admin_api_bucket_save(): void
         if ($p === '') unset($m['policy']);
         else {
             $d = json_decode($p, true);
-            if (!is_array($d) || !isset($d['Statement'])) throw s3err('InvalidArgument', ['Message' => 'A política precisa ser um JSON válido com "Statement"']);
+            if (!is_array($d) || !isset($d['Statement'])) throw s3err('InvalidArgument', ['Message' => t('err.policy_json')]);
             $m['policy'] = $p;
         }
     }
@@ -3422,15 +3742,15 @@ function obj_rename(string $b, string $from, string $to, bool $overwrite): void
 {
     validate_key($to);
     $m = obj_head($b, $from);
-    if (!$m) throw s3err('NoSuchKey', ['Message' => "Não encontrado: $from"]);
-    if (!$overwrite && obj_head($b, $to)) throw s3err('InvalidRequest', ['Message' => "Já existe: $to"]);
+    if (!$m) throw s3err('NoSuchKey', ['Message' => t('err.not_found', ['key' => $from])]);
+    if (!$overwrite && obj_head($b, $to)) throw s3err('InvalidRequest', ['Message' => t('err.exists', ['key' => $to])]);
     $dest = obj_path($b, $to);
     $ok = false;
     for ($i = 0; $i < 3 && !$ok; $i++) {
         obj_ensure_dirs($b, $to);
         $ok = @rename($m['_file'], $dest);
     }
-    if (!$ok) throw s3err('InternalError', ['Message' => 'Não foi possível mover']);
+    if (!$ok) throw s3err('InternalError', ['Message' => t('err.move_failed')]);
     obj_prune_dirs($b, $m['_file']);
     $m['_file'] = $dest;
     $m['key'] = $to;
@@ -3451,7 +3771,7 @@ function admin_api_rename(): void
     @set_time_limit(0);
     if (str_ends_with($from, '/')) {
         if (!str_ends_with($to, '/')) $to .= '/';
-        if (str_starts_with($to, $from)) throw s3err('InvalidArgument', ['Message' => 'Não é possível mover uma pasta para dentro dela mesma']);
+        if (str_starts_with($to, $from)) throw s3err('InvalidArgument', ['Message' => t('err.move_into_self')]);
         foreach (admin_keys_under($b, $from) as $k) obj_rename($b, $k, $to . substr($k, strlen($from)), false);
     } else {
         obj_rename($b, $from, $to, !empty($in['overwrite']));
@@ -3497,7 +3817,7 @@ function admin_api_up_complete(): void
     $total = 0;
     $md5s = '';
     for ($i = 1; $i <= $count; $i++) {
-        if (!isset($parts[$i])) throw s3err('InvalidPart', ['Message' => "Parte $i não encontrada"]);
+        if (!isset($parts[$i])) throw s3err('InvalidPart', ['Message' => t('err.part_missing', ['n' => $i])]);
         $total += $parts[$i]['size'];
         $md5s .= hex2bin($parts[$i]['etag']);
     }
@@ -3730,7 +4050,7 @@ function admin_api_key_update(): void
             if (isset($in['buckets'])) $k['buckets'] = admin_clean_buckets($in['buckets']);
         }
         unset($k);
-        if (!$found) throw s3err('InvalidArgument', ['Message' => 'Chave não encontrada']);
+        if (!$found) throw s3err('InvalidArgument', ['Message' => t('err.key_not_found')]);
         keys_save($all);
     });
     admin_json(['ok' => true]);
@@ -3751,9 +4071,9 @@ function admin_api_password(): void
 {
     $in = admin_input();
     $acc = admin_account();
-    if (!password_verify((string)($in['old'] ?? ''), $acc['hash'] ?? '')) throw s3err('AccessDenied', ['Message' => 'Senha atual incorreta']);
+    if (!password_verify((string)($in['old'] ?? ''), $acc['hash'] ?? '')) throw s3err('AccessDenied', ['Message' => t('err.wrong_pass')]);
     $new = (string)($in['new'] ?? '');
-    if (strlen($new) < 8) throw s3err('InvalidArgument', ['Message' => 'A nova senha precisa ter pelo menos 8 caracteres']);
+    if (strlen($new) < 8) throw s3err('InvalidArgument', ['Message' => t('err.pass_min')]);
     $user = trim((string)($in['user'] ?? '')) ?: $acc['user'];
     json_write(data_dir('admin.json'), ['user' => $user, 'hash' => password_hash($new, PASSWORD_DEFAULT)]);
     @chmod(data_dir('admin.json'), 0600);
@@ -3810,15 +4130,18 @@ function admin_page(): void
     header('Cache-Control: no-store');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: same-origin');
-    $cfg = json_encode(['base' => admin_url(), 'version' => S3PHP_VERSION], JSON_UNESCAPED_SLASHES);
-    echo str_replace('__CFG__', $cfg, admin_html());
+    $cfg = json_encode(['base' => admin_url(), 'version' => S3PHP_VERSION, 'lang' => ui_lang(), 'locale' => S3PHP_LOCALES[ui_lang()], 'T' => i18n_strings()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
+    $html = i18n_html(admin_html());
+    $html = str_replace('__LANG_SELECT_DARK__', i18n_select('w-full bg-slate-800 text-slate-300 text-xs rounded px-2 py-1 border border-slate-700'), $html);
+    $html = str_replace('__LANG_SELECT__', i18n_select('text-sm text-slate-500 bg-transparent border rounded px-2 py-1'), $html);
+    echo str_replace(['__HTML_LANG__', '__CFG__'], [S3PHP_LOCALES[ui_lang()], $cfg], $html);
 }
 
 function admin_html(): string
 {
     return <<<'HTML'
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="__HTML_LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -3840,12 +4163,13 @@ function admin_html(): string
       <form @submit.prevent="login()" class="bg-white rounded-xl shadow p-8 w-full max-w-sm space-y-4">
         <div class="text-center">
           <div class="text-2xl font-bold">S3<span class="text-indigo-600">PHP</span></div>
-          <div class="text-sm text-slate-500">Painel de administração</div>
+          <div class="text-sm text-slate-500">{{app.subtitle}}</div>
         </div>
-        <input x-model="loginForm.user" placeholder="Usuário" autocomplete="username" class="w-full border rounded-lg px-3 py-2" required>
-        <input x-model="loginForm.pass" type="password" placeholder="Senha" autocomplete="current-password" class="w-full border rounded-lg px-3 py-2" required>
+        <input x-model="loginForm.user" placeholder="{{login.user}}" autocomplete="username" class="w-full border rounded-lg px-3 py-2" required>
+        <input x-model="loginForm.pass" type="password" placeholder="{{login.pass}}" autocomplete="current-password" class="w-full border rounded-lg px-3 py-2" required>
         <p x-show="loginError" x-text="loginError" class="text-sm text-red-600"></p>
-        <button class="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg py-2 font-medium">Entrar</button>
+        <button class="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg py-2 font-medium">{{login.submit}}</button>
+        <div class="text-center">__LANG_SELECT__</div>
       </form>
     </div>
   </template>
@@ -3860,26 +4184,27 @@ function admin_html(): string
           <div class="text-xs text-slate-400 truncate" x-text="ov.endpoint"></div>
         </div>
         <div class="px-3 py-3 flex items-center justify-between">
-          <span class="text-xs uppercase tracking-wider text-slate-400">Buckets</span>
-          <button @click="openModal('newBucket')" class="text-xs bg-indigo-600 hover:bg-indigo-500 rounded px-2 py-1">+ Novo</button>
+          <span class="text-xs uppercase tracking-wider text-slate-400">{{nav.buckets}}</span>
+          <button @click="openModal('newBucket')" class="text-xs bg-indigo-600 hover:bg-indigo-500 rounded px-2 py-1">{{nav.new}}</button>
         </div>
         <nav class="flex-1 overflow-y-auto px-2 space-y-0.5">
           <template x-for="b in ov.buckets" :key="b.name">
             <button @click="openBucket(b.name)" class="w-full text-left px-3 py-2 rounded flex items-center gap-2 text-sm"
               :class="view==='bucket' && bucket===b.name ? 'bg-slate-700 text-white' : 'hover:bg-slate-800'">
               <span>🪣</span><span class="truncate flex-1" x-text="b.name"></span>
-              <span x-show="b.public" title="Leitura pública" class="text-[10px] bg-amber-500/20 text-amber-300 rounded px-1">público</span>
+              <span x-show="b.public" title="{{common.public_read}}" class="text-[10px] bg-amber-500/20 text-amber-300 rounded px-1">{{common.public_badge}}</span>
             </button>
           </template>
-          <p x-show="!ov.buckets.length" class="text-xs text-slate-500 px-3 py-2">Nenhum bucket ainda.</p>
+          <p x-show="!ov.buckets.length" class="text-xs text-slate-500 px-3 py-2">{{nav.no_buckets}}</p>
         </nav>
         <div class="border-t border-slate-800 p-2 space-y-0.5 text-sm">
-          <button @click="view='keys'; loadKeys()" class="w-full text-left px-3 py-2 rounded" :class="view==='keys'?'bg-slate-700':'hover:bg-slate-800'">🔑 Chaves de API</button>
-          <button @click="view='settings'; loadSettings()" class="w-full text-left px-3 py-2 rounded" :class="view==='settings'?'bg-slate-700':'hover:bg-slate-800'">⚙️ Configurações</button>
-          <button @click="logout()" class="w-full text-left px-3 py-2 rounded hover:bg-slate-800 text-slate-400">↩ Sair (<span x-text="user"></span>)</button>
+          <button @click="view='keys'; loadKeys()" class="w-full text-left px-3 py-2 rounded" :class="view==='keys'?'bg-slate-700':'hover:bg-slate-800'">🔑 {{keys.title}}</button>
+          <button @click="view='settings'; loadSettings()" class="w-full text-left px-3 py-2 rounded" :class="view==='settings'?'bg-slate-700':'hover:bg-slate-800'">⚙️ {{nav.settings}}</button>
+          <button @click="logout()" class="w-full text-left px-3 py-2 rounded hover:bg-slate-800 text-slate-400">↩ {{nav.logout}} (<span x-text="user"></span>)</button>
+          <div class="px-3 pt-1">__LANG_SELECT_DARK__</div>
         </div>
         <div class="px-4 py-2 text-[11px] text-slate-500 border-t border-slate-800">
-          <span x-show="ov.disk_free">Livre: <span x-text="fmtSize(ov.disk_free)"></span><span x-show="ov.disk_total"> de <span x-text="fmtSize(ov.disk_total)"></span></span></span>
+          <span x-show="ov.disk_free" x-text="ov.disk_total ? tr('disk.free_of', {free: fmtSize(ov.disk_free), total: fmtSize(ov.disk_total)}) : tr('disk.free', {free: fmtSize(ov.disk_free)})"></span>
         </div>
       </aside>
 
@@ -3888,17 +4213,17 @@ function admin_html(): string
 
         <!-- HOME -->
         <section x-show="view==='home'" class="p-8 max-w-4xl">
-          <h1 class="text-2xl font-semibold mb-1">Bem-vindo</h1>
-          <p class="text-slate-500 mb-6">Escolha um bucket à esquerda ou crie um novo.</p>
+          <h1 class="text-2xl font-semibold mb-1">{{home.welcome}}</h1>
+          <p class="text-slate-500 mb-6">{{home.pick}}</p>
           <div class="grid sm:grid-cols-3 gap-4 mb-8">
-            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">Buckets</div><div class="text-2xl font-semibold" x-text="ov.buckets.length"></div></div>
-            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">Chaves de API</div><div class="text-2xl font-semibold" x-text="ov.keys"></div></div>
-            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">Espaço livre</div><div class="text-2xl font-semibold" x-text="ov.disk_free ? fmtSize(ov.disk_free) : '—'"></div></div>
+            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">{{nav.buckets}}</div><div class="text-2xl font-semibold" x-text="ov.buckets.length"></div></div>
+            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">{{keys.title}}</div><div class="text-2xl font-semibold" x-text="ov.keys"></div></div>
+            <div class="bg-white rounded-xl p-4 shadow-sm"><div class="text-xs text-slate-500">{{home.free}}</div><div class="text-2xl font-semibold" x-text="ov.disk_free ? fmtSize(ov.disk_free) : '—'"></div></div>
           </div>
           <div class="bg-white rounded-xl p-5 shadow-sm">
-            <div class="font-medium mb-2">Endpoint S3</div>
+            <div class="font-medium mb-2">{{home.endpoint}}</div>
             <code class="block bg-slate-100 rounded px-3 py-2 text-sm break-all" x-text="ov.endpoint"></code>
-            <p class="text-sm text-slate-500 mt-2">Região: <b x-text="ov.region"></b> · Endereçamento por caminho (path-style). Veja exemplos em <a href="#" @click.prevent="view='settings'; loadSettings()" class="text-indigo-600">Configurações</a>.</p>
+            <p class="text-sm text-slate-500 mt-2">{{home.region}}: <b x-text="ov.region"></b> · {{home.path_style}} · <a href="#" @click.prevent="view='settings'; loadSettings()" class="text-indigo-600">{{home.examples}}</a></p>
           </div>
         </section>
 
@@ -3906,16 +4231,16 @@ function admin_html(): string
         <section x-show="view==='bucket'" class="p-6">
           <div class="flex flex-wrap items-center gap-2 mb-4">
             <h1 class="text-xl font-semibold mr-2" x-text="bucket"></h1>
-            <button @click="openBucketSettings()" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50">⚙️ Configurar</button>
+            <button @click="openBucketSettings()" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50">⚙️ {{bucket.configure}}</button>
             <div class="flex-1"></div>
-            <input x-model="search" @input.debounce.400ms="reload()" placeholder="Filtrar por prefixo…" class="text-sm border rounded-lg px-3 py-1.5 w-56">
+            <input x-model="search" @input.debounce.400ms="reload()" placeholder="{{bucket.filter}}" class="text-sm border rounded-lg px-3 py-1.5 w-56">
             <div class="flex rounded-lg overflow-hidden shadow-sm text-sm">
-              <button @click="setLayout('grid')" class="px-3 py-1.5" :class="layout==='grid'?'bg-indigo-600 text-white':'bg-white'">▦ Grade</button>
-              <button @click="setLayout('list')" class="px-3 py-1.5" :class="layout==='list'?'bg-indigo-600 text-white':'bg-white'">☰ Lista</button>
+              <button @click="setLayout('grid')" class="px-3 py-1.5" :class="layout==='grid'?'bg-indigo-600 text-white':'bg-white'">▦ {{bucket.grid}}</button>
+              <button @click="setLayout('list')" class="px-3 py-1.5" :class="layout==='list'?'bg-indigo-600 text-white':'bg-white'">☰ {{bucket.list}}</button>
             </div>
-            <button @click="reload()" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50" title="Atualizar">⟳</button>
-            <button @click="openModal('mkdir')" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50">📁 Nova pasta</button>
-            <label class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">⬆ Enviar
+            <button @click="reload()" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50" title="{{bucket.refresh}}">⟳</button>
+            <button @click="openModal('mkdir')" class="text-sm px-3 py-1.5 rounded-lg bg-white shadow-sm hover:bg-slate-50">📁 {{bucket.new_folder}}</button>
+            <label class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">⬆ {{bucket.upload}}
               <input type="file" multiple class="hidden" @change="uploadFiles([...$event.target.files]); $event.target.value=''">
             </label>
           </div>
@@ -3931,15 +4256,15 @@ function admin_html(): string
 
           <!-- bulk bar -->
           <div x-show="selected.length" class="mb-3 flex items-center gap-3 bg-indigo-50 border border-indigo-200 rounded-lg px-4 py-2 text-sm">
-            <span><b x-text="selected.length"></b> selecionado(s)</span>
-            <button @click="downloadSelected()" class="text-indigo-700 hover:underline">Baixar</button>
-            <button @click="deleteKeys(selected)" class="text-red-600 hover:underline">Excluir</button>
-            <button @click="selected=[]" class="text-slate-500 hover:underline">Limpar seleção</button>
+            <span class="font-medium" x-text="tr('bucket.selected', {n: selected.length})"></span>
+            <button @click="downloadSelected()" class="text-indigo-700 hover:underline">{{common.download}}</button>
+            <button @click="deleteKeys(selected)" class="text-red-600 hover:underline">{{common.delete}}</button>
+            <button @click="selected=[]" class="text-slate-500 hover:underline">{{bucket.clear_sel}}</button>
           </div>
 
-          <div x-show="loading && !files.length && !folders.length" class="text-slate-500 py-10 text-center">Carregando…</div>
+          <div x-show="loading && !files.length && !folders.length" class="text-slate-500 py-10 text-center">{{common.loading}}</div>
           <div x-show="!loading && !files.length && !folders.length" class="text-slate-500 py-16 text-center border-2 border-dashed rounded-xl">
-            Pasta vazia. Arraste arquivos para cá ou clique em <b>Enviar</b>.
+            {{bucket.empty_html}}
           </div>
 
           <!-- GRID -->
@@ -3949,8 +4274,8 @@ function admin_html(): string
                 <div class="h-28 w-full flex items-center justify-center text-6xl">📁</div>
                 <div class="text-sm truncate w-full text-center mt-1" x-text="f.name"></div>
                 <div class="absolute top-2 right-2 hidden group-hover:flex gap-1">
-                  <button @click.stop="openRename(f.prefix)" class="bg-white/90 rounded px-1.5 text-xs shadow" title="Renomear">✎</button>
-                  <button @click.stop="deleteKeys([f.prefix])" class="bg-white/90 rounded px-1.5 text-xs shadow text-red-600" title="Excluir">🗑</button>
+                  <button @click.stop="openRename(f.prefix)" class="bg-white/90 rounded px-1.5 text-xs shadow" title="{{common.rename}}">✎</button>
+                  <button @click.stop="deleteKeys([f.prefix])" class="bg-white/90 rounded px-1.5 text-xs shadow text-red-600" title="{{common.delete}}">🗑</button>
                 </div>
               </div>
             </template>
@@ -3972,10 +4297,10 @@ function admin_html(): string
                 <input type="checkbox" class="absolute top-2 left-2 w-4 h-4 opacity-0 group-hover:opacity-100" :class="selected.includes(f.key)?'opacity-100':''"
                        :checked="selected.includes(f.key)" @click.stop="toggleSel(f.key)">
                 <div class="absolute top-2 right-2 hidden group-hover:flex gap-1">
-                  <a :href="downloadUrl(f)" @click.stop class="bg-white/90 rounded px-1.5 text-xs shadow" title="Baixar">⬇</a>
-                  <button @click.stop="deleteKeys([f.key])" class="bg-white/90 rounded px-1.5 text-xs shadow text-red-600" title="Excluir">🗑</button>
+                  <a :href="downloadUrl(f)" @click.stop class="bg-white/90 rounded px-1.5 text-xs shadow" title="{{common.download}}">⬇</a>
+                  <button @click.stop="deleteKeys([f.key])" class="bg-white/90 rounded px-1.5 text-xs shadow text-red-600" title="{{common.delete}}">🗑</button>
                 </div>
-                <span x-show="f.public" class="absolute bottom-12 right-2 text-[10px] bg-amber-100 text-amber-700 rounded px-1">público</span>
+                <span x-show="f.public" class="absolute bottom-12 right-2 text-[10px] bg-amber-100 text-amber-700 rounded px-1">{{common.public_badge}}</span>
               </div>
             </template>
           </div>
@@ -3985,15 +4310,15 @@ function admin_html(): string
             <table class="w-full text-sm">
               <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
                 <tr><th class="w-8 p-2"><input type="checkbox" @change="selected = $event.target.checked ? files.map(f=>f.key) : []"></th>
-                  <th class="w-14"></th><th class="text-left p-2">Nome</th><th class="text-right p-2 w-28">Tamanho</th><th class="text-left p-2 w-44">Modificado</th><th class="w-32"></th></tr>
+                  <th class="w-14"></th><th class="text-left p-2">{{col.name}}</th><th class="text-right p-2 w-28">{{col.size}}</th><th class="text-left p-2 w-44">{{col.modified}}</th><th class="w-32"></th></tr>
               </thead>
               <tbody>
                 <template x-for="f in folders" :key="'ld'+f.prefix">
                   <tr class="border-t hover:bg-slate-50 cursor-pointer" @click="goPrefix(f.prefix)">
                     <td></td><td class="p-1 text-center text-2xl">📁</td><td class="p-2 font-medium" x-text="f.name + '/'"></td><td></td><td></td>
                     <td class="p-2 text-right whitespace-nowrap">
-                      <button @click.stop="openRename(f.prefix)" class="px-1.5 hover:bg-slate-200 rounded" title="Renomear">✎</button>
-                      <button @click.stop="deleteKeys([f.prefix])" class="px-1.5 hover:bg-red-100 rounded text-red-600" title="Excluir">🗑</button>
+                      <button @click.stop="openRename(f.prefix)" class="px-1.5 hover:bg-slate-200 rounded" title="{{common.rename}}">✎</button>
+                      <button @click.stop="deleteKeys([f.prefix])" class="px-1.5 hover:bg-red-100 rounded text-red-600" title="{{common.delete}}">🗑</button>
                     </td>
                   </tr>
                 </template>
@@ -4006,14 +4331,14 @@ function admin_html(): string
                         <template x-if="!isImage(f) || f._noThumb"><span class="text-xl" x-text="icon(f)"></span></template>
                       </div>
                     </td>
-                    <td class="p-2"><span x-text="f.name"></span> <span x-show="f.public" class="text-[10px] bg-amber-100 text-amber-700 rounded px-1">público</span></td>
+                    <td class="p-2"><span x-text="f.name"></span> <span x-show="f.public" class="text-[10px] bg-amber-100 text-amber-700 rounded px-1">{{common.public_badge}}</span></td>
                     <td class="p-2 text-right text-slate-600" x-text="fmtSize(f.size)"></td>
                     <td class="p-2 text-slate-600" x-text="fmtDate(f.lm)"></td>
                     <td class="p-2 text-right whitespace-nowrap">
-                      <a :href="downloadUrl(f)" @click.stop class="px-1.5 hover:bg-slate-200 rounded" title="Baixar">⬇</a>
-                      <button @click.stop="copyLink(f)" class="px-1.5 hover:bg-slate-200 rounded" title="Copiar link">🔗</button>
-                      <button @click.stop="openRename(f.key)" class="px-1.5 hover:bg-slate-200 rounded" title="Renomear/mover">✎</button>
-                      <button @click.stop="deleteKeys([f.key])" class="px-1.5 hover:bg-red-100 rounded text-red-600" title="Excluir">🗑</button>
+                      <a :href="downloadUrl(f)" @click.stop class="px-1.5 hover:bg-slate-200 rounded" title="{{common.download}}">⬇</a>
+                      <button @click.stop="copyLink(f)" class="px-1.5 hover:bg-slate-200 rounded" title="{{common.copy_link}}">🔗</button>
+                      <button @click.stop="openRename(f.key)" class="px-1.5 hover:bg-slate-200 rounded" title="{{common.rename_move}}">✎</button>
+                      <button @click.stop="deleteKeys([f.key])" class="px-1.5 hover:bg-red-100 rounded text-red-600" title="{{common.delete}}">🗑</button>
                     </td>
                   </tr>
                 </template>
@@ -4021,41 +4346,41 @@ function admin_html(): string
             </table>
           </div>
           <div x-show="next" class="text-center mt-4">
-            <button @click="loadMore()" class="px-4 py-2 bg-white rounded-lg shadow-sm hover:bg-slate-50 text-sm">Carregar mais</button>
+            <button @click="loadMore()" class="px-4 py-2 bg-white rounded-lg shadow-sm hover:bg-slate-50 text-sm">{{bucket.load_more}}</button>
           </div>
         </section>
 
         <!-- KEYS -->
         <section x-show="view==='keys'" class="p-6 max-w-6xl">
           <div class="flex items-center mb-4">
-            <h1 class="text-xl font-semibold flex-1">Chaves de API</h1>
-            <button @click="keyForm={name:'',perm:'rw',buckets:'*'}; openModal('newKey')" class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">+ Nova chave</button>
+            <h1 class="text-xl font-semibold flex-1">{{keys.title}}</h1>
+            <button @click="keyForm={name:'',perm:'rw',buckets:'*'}; openModal('newKey')" class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">{{keys.new}}</button>
           </div>
-          <p class="text-sm text-slate-500 mb-4">Use o <b>Access Key</b> e o <b>Secret</b> em qualquer cliente S3 (AWS CLI, rclone, SDKs). Restrinja por bucket com nomes separados por vírgula (aceita <code>*</code> como curinga, ex.: <code>fotos-*</code>).</p>
+          <p class="text-sm text-slate-500 mb-4">{{keys.help_html}}</p>
           <div class="bg-white rounded-xl shadow-sm overflow-x-auto">
             <table class="w-full text-sm">
               <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr>
-                <th class="text-left p-3">Nome</th><th class="text-left p-3">Access Key</th><th class="text-left p-3">Secret</th><th class="text-left p-3">Permissão</th><th class="text-left p-3">Buckets</th><th class="text-left p-3">Ativa</th><th></th></tr></thead>
+                <th class="text-left p-3">{{col.name}}</th><th class="text-left p-3">Access Key</th><th class="text-left p-3">Secret</th><th class="text-left p-3">{{col.perm}}</th><th class="text-left p-3">{{col.buckets}}</th><th class="text-left p-3">{{col.active}}</th><th></th></tr></thead>
               <tbody>
                 <template x-for="k in keys" :key="k.ak">
                   <tr class="border-t align-middle">
                     <td class="p-3" x-text="k.name"></td>
-                    <td class="p-3 font-mono text-xs"><span x-text="k.ak"></span> <button @click="copy(k.ak)" class="text-slate-400 hover:text-slate-700" title="Copiar">⧉</button></td>
+                    <td class="p-3 font-mono text-xs"><span x-text="k.ak"></span> <button @click="copy(k.ak)" class="text-slate-400 hover:text-slate-700" title="{{common.copy}}">⧉</button></td>
                     <td class="p-3 font-mono text-xs">
                       <span x-text="k._show ? k.sk : '••••••••••••'"></span>
-                      <button @click="k._show=!k._show" class="text-slate-400 hover:text-slate-700 ml-1" x-text="k._show?'ocultar':'mostrar'"></button>
-                      <button @click="copy(k.sk)" class="text-slate-400 hover:text-slate-700" title="Copiar">⧉</button>
+                      <button @click="k._show=!k._show" class="text-slate-400 hover:text-slate-700 ml-1" x-text="k._show ? tr('keys.hide') : tr('keys.show')"></button>
+                      <button @click="copy(k.sk)" class="text-slate-400 hover:text-slate-700" title="{{common.copy}}">⧉</button>
                     </td>
                     <td class="p-3">
                       <select class="border rounded px-1 py-0.5" :value="k.perm" @change="updateKey(k, {perm: $event.target.value})">
-                        <option value="rw">leitura e escrita</option><option value="ro">somente leitura</option></select>
+                        <option value="rw">{{perm.rw}}</option><option value="ro">{{perm.ro}}</option></select>
                     </td>
                     <td class="p-3"><input class="border rounded px-2 py-0.5 w-40" :value="(k.buckets||['*']).join(', ')" @change="updateKey(k, {buckets: $event.target.value})"></td>
                     <td class="p-3"><input type="checkbox" :checked="k.active" @change="updateKey(k, {active: $event.target.checked})"></td>
-                    <td class="p-3 text-right"><button @click="deleteKey(k)" class="text-red-600 hover:underline">Excluir</button></td>
+                    <td class="p-3 text-right"><button @click="deleteKey(k)" class="text-red-600 hover:underline">{{common.delete}}</button></td>
                   </tr>
                 </template>
-                <tr x-show="!keys.length"><td colspan="7" class="p-6 text-center text-slate-500">Nenhuma chave. Crie uma para usar a API.</td></tr>
+                <tr x-show="!keys.length"><td colspan="7" class="p-6 text-center text-slate-500">{{keys.none}}</td></tr>
               </tbody>
             </table>
           </div>
@@ -4063,55 +4388,55 @@ function admin_html(): string
 
         <!-- SETTINGS -->
         <section x-show="view==='settings'" class="p-6 max-w-4xl space-y-6">
-          <h1 class="text-xl font-semibold">Configurações</h1>
+          <h1 class="text-xl font-semibold">{{nav.settings}}</h1>
 
           <div class="bg-white rounded-xl shadow-sm p-5">
-            <div class="font-medium mb-3">Como conectar</div>
+            <div class="font-medium mb-3">{{settings.connect}}</div>
             <div class="flex gap-2 mb-3 text-sm">
               <template x-for="t in ['aws','rclone','python','js','php']"><button @click="snippetTab=t" class="px-3 py-1 rounded" :class="snippetTab===t?'bg-indigo-600 text-white':'bg-slate-100'" x-text="t"></button></template>
             </div>
             <pre class="bg-slate-900 text-slate-100 text-xs rounded-lg p-4 overflow-x-auto" x-text="snippet()"></pre>
-            <button @click="copy(snippet())" class="mt-2 text-sm text-indigo-600 hover:underline">Copiar</button>
+            <button @click="copy(snippet())" class="mt-2 text-sm text-indigo-600 hover:underline">{{common.copy}}</button>
           </div>
 
           <div class="bg-white rounded-xl shadow-sm p-5">
-            <div class="font-medium mb-3">Conta do administrador</div>
+            <div class="font-medium mb-3">{{settings.admin_account}}</div>
             <form @submit.prevent="changePassword()" class="grid sm:grid-cols-2 gap-3 text-sm">
-              <input x-model="pwForm.user" placeholder="Usuário" class="border rounded-lg px-3 py-2">
-              <input x-model="pwForm.old" type="password" placeholder="Senha atual" class="border rounded-lg px-3 py-2" required>
-              <input x-model="pwForm.new" type="password" placeholder="Nova senha (mín. 8)" class="border rounded-lg px-3 py-2" required minlength="8">
-              <button class="bg-indigo-600 text-white rounded-lg px-3 py-2 hover:bg-indigo-700">Salvar</button>
+              <input x-model="pwForm.user" placeholder="{{login.user}}" class="border rounded-lg px-3 py-2">
+              <input x-model="pwForm.old" type="password" placeholder="{{settings.cur_pass}}" class="border rounded-lg px-3 py-2" required>
+              <input x-model="pwForm.new" type="password" placeholder="{{settings.new_pass}}" class="border rounded-lg px-3 py-2" required minlength="8">
+              <button class="bg-indigo-600 text-white rounded-lg px-3 py-2 hover:bg-indigo-700">{{common.save}}</button>
             </form>
           </div>
 
           <div class="bg-white rounded-xl shadow-sm p-5">
-            <div class="flex items-center mb-3"><div class="font-medium flex-1">Manutenção</div>
-              <button @click="runGc()" class="text-sm px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">Executar limpeza agora</button></div>
-            <p class="text-sm text-slate-500 mb-3">A limpeza roda sozinha de vez em quando: apaga temporários, envios multipart abandonados (mais de 7 dias), miniaturas antigas e objetos expirados pelas regras de ciclo de vida.</p>
-            <div class="text-sm font-medium mb-1">Envios multipart pendentes</div>
+            <div class="flex items-center mb-3"><div class="font-medium flex-1">{{settings.maint}}</div>
+              <button @click="runGc()" class="text-sm px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">{{settings.run_gc}}</button></div>
+            <p class="text-sm text-slate-500 mb-3">{{settings.gc_help}}</p>
+            <div class="text-sm font-medium mb-1">{{settings.pending}}</div>
             <table class="w-full text-sm">
               <template x-for="u in uploads" :key="u.id"><tr class="border-t">
-                <td class="py-1.5" x-text="u.bucket + '/' + u.key"></td><td x-text="u.parts + ' partes · ' + fmtSize(u.bytes)"></td><td x-text="fmtDate(u.initiated)"></td>
-                <td class="text-right"><button @click="abortUpload(u)" class="text-red-600 hover:underline">Cancelar</button></td></tr></template>
-              <tr x-show="!uploads.length"><td class="py-2 text-slate-500">Nenhum.</td></tr>
+                <td class="py-1.5" x-text="u.bucket + '/' + u.key"></td><td x-text="tr('settings.parts', {n: u.parts, size: fmtSize(u.bytes)})"></td><td x-text="fmtDate(u.initiated)"></td>
+                <td class="text-right"><button @click="abortUpload(u)" class="text-red-600 hover:underline">{{common.cancel}}</button></td></tr></template>
+              <tr x-show="!uploads.length"><td class="py-2 text-slate-500">{{common.none}}</td></tr>
             </table>
           </div>
 
           <div class="bg-white rounded-xl shadow-sm p-5 text-sm" x-show="sys.php">
-            <div class="font-medium mb-3">Sistema</div>
+            <div class="font-medium mb-3">{{sys.title}}</div>
             <dl class="grid grid-cols-2 gap-x-6 gap-y-1">
-              <dt class="text-slate-500">Versão</dt><dd x-text="sys.version"></dd>
+              <dt class="text-slate-500">{{sys.version}}</dt><dd x-text="sys.version"></dd>
               <dt class="text-slate-500">PHP</dt><dd x-text="sys.php + ' (' + sys.sapi + ')'"></dd>
-              <dt class="text-slate-500">Servidor</dt><dd x-text="sys.server"></dd>
-              <dt class="text-slate-500">Pasta de dados</dt><dd class="break-all" x-text="sys.data_dir"></dd>
+              <dt class="text-slate-500">{{sys.server}}</dt><dd x-text="sys.server"></dd>
+              <dt class="text-slate-500">{{sys.data_dir}}</dt><dd class="break-all" x-text="sys.data_dir"></dd>
               <dt class="text-slate-500">memory_limit</dt><dd x-text="sys.memory_limit"></dd>
               <dt class="text-slate-500">max_execution_time</dt><dd x-text="sys.max_execution_time"></dd>
-              <dt class="text-slate-500">upload_max_filesize (só POST de formulário)</dt><dd x-text="sys.upload_max_filesize"></dd>
-              <dt class="text-slate-500">Miniaturas (GD)</dt><dd x-text="sys.gd ? (sys.webp ? 'sim (WebP)' : 'sim (JPEG)') : 'não disponível'"></dd>
-              <dt class="text-slate-500">Disco</dt><dd x-text="sys.disk_free ? fmtSize(sys.disk_free) + ' livres de ' + fmtSize(sys.disk_total) : '—'"></dd>
+              <dt class="text-slate-500">{{sys.upload_max}}</dt><dd x-text="sys.upload_max_filesize"></dd>
+              <dt class="text-slate-500">{{sys.thumbs}}</dt><dd x-text="sys.gd ? (sys.webp ? tr('sys.yes_webp') : tr('sys.yes_jpeg')) : tr('sys.unavailable')"></dd>
+              <dt class="text-slate-500">{{sys.disk}}</dt><dd x-text="sys.disk_free ? tr('sys.disk_free', {free: fmtSize(sys.disk_free), total: fmtSize(sys.disk_total)}) : '—'"></dd>
             </dl>
             <div x-show="sys.errors && sys.errors.length" class="mt-4">
-              <div class="font-medium mb-1">Últimos erros</div>
+              <div class="font-medium mb-1">{{sys.errors}}</div>
               <pre class="bg-slate-100 rounded p-2 text-xs overflow-x-auto" x-text="(sys.errors||[]).join('\n')"></pre>
             </div>
           </div>
@@ -4122,7 +4447,7 @@ function admin_html(): string
 
   <!-- ============ DROP OVERLAY ============ -->
   <div x-show="dragging" class="fixed inset-0 bg-indigo-600/20 border-4 border-dashed border-indigo-500 z-40 flex items-center justify-center pointer-events-none">
-    <div class="bg-white rounded-xl px-6 py-4 shadow text-lg">Solte para enviar em <b x-text="bucket + '/' + prefix"></b></div>
+    <div class="bg-white rounded-xl px-6 py-4 shadow text-lg">{{drop.to}} <b x-text="bucket + '/' + prefix"></b></div>
   </div>
 
   <!-- ============ PREVIEW ============ -->
@@ -4137,45 +4462,45 @@ function admin_html(): string
           <template x-if="kind(cur)==='audio'"><audio :src="rawUrl(cur)" controls autoplay></audio></template>
           <template x-if="kind(cur)==='pdf'"><iframe :src="rawUrl(cur)" class="w-full h-full bg-white rounded"></iframe></template>
           <template x-if="kind(cur)==='text'"><pre class="bg-white rounded p-4 text-xs max-w-full max-h-full overflow-auto w-full whitespace-pre-wrap" x-text="curText"></pre></template>
-          <template x-if="kind(cur)==='other'"><div class="text-white text-center"><div class="text-8xl mb-4" x-text="icon(cur)"></div><div>Sem pré-visualização para este tipo.</div></div></template>
+          <template x-if="kind(cur)==='other'"><div class="text-white text-center"><div class="text-8xl mb-4" x-text="icon(cur)"></div><div>{{preview.none}}</div></div></template>
         </div>
         <aside class="w-80 bg-white h-full overflow-y-auto p-5 text-sm space-y-4">
           <div class="flex items-start gap-2"><div class="font-semibold break-all flex-1" x-text="cur.name"></div><button @click="closeModal()" class="text-xl leading-none text-slate-400 hover:text-slate-700">×</button></div>
           <div class="grid grid-cols-2 gap-2">
-            <a :href="downloadUrl(cur)" class="text-center bg-indigo-600 text-white rounded-lg py-2 hover:bg-indigo-700">⬇ Baixar</a>
-            <a :href="rawUrl(cur)" target="_blank" class="text-center bg-slate-100 rounded-lg py-2 hover:bg-slate-200">↗ Abrir inteiro</a>
-            <button @click="copyLink(cur)" class="bg-slate-100 rounded-lg py-2 hover:bg-slate-200">🔗 Copiar link</button>
-            <button @click="openRename(cur.key)" class="bg-slate-100 rounded-lg py-2 hover:bg-slate-200">✎ Renomear</button>
-            <button @click="deleteKeys([cur.key])" class="col-span-2 bg-red-50 text-red-700 rounded-lg py-2 hover:bg-red-100">🗑 Excluir</button>
+            <a :href="downloadUrl(cur)" class="text-center bg-indigo-600 text-white rounded-lg py-2 hover:bg-indigo-700">⬇ {{common.download}}</a>
+            <a :href="rawUrl(cur)" target="_blank" class="text-center bg-slate-100 rounded-lg py-2 hover:bg-slate-200">↗ {{preview.open_full}}</a>
+            <button @click="copyLink(cur)" class="bg-slate-100 rounded-lg py-2 hover:bg-slate-200">🔗 {{common.copy_link}}</button>
+            <button @click="openRename(cur.key)" class="bg-slate-100 rounded-lg py-2 hover:bg-slate-200">✎ {{common.rename}}</button>
+            <button @click="deleteKeys([cur.key])" class="col-span-2 bg-red-50 text-red-700 rounded-lg py-2 hover:bg-red-100">🗑 {{common.delete}}</button>
           </div>
           <dl class="space-y-1">
-            <div class="flex"><dt class="w-24 text-slate-500">Tamanho</dt><dd x-text="fmtSize(cur.size) + ' (' + cur.size.toLocaleString('pt-BR') + ' bytes)'"></dd></div>
-            <div class="flex"><dt class="w-24 text-slate-500">Modificado</dt><dd x-text="fmtDate(cur.lm)"></dd></div>
+            <div class="flex"><dt class="w-24 text-slate-500">{{col.size}}</dt><dd x-text="fmtSize(cur.size) + ' (' + cur.size.toLocaleString(CFG.locale) + ' bytes)'"></dd></div>
+            <div class="flex"><dt class="w-24 text-slate-500">{{col.modified}}</dt><dd x-text="fmtDate(cur.lm)"></dd></div>
             <div class="flex"><dt class="w-24 text-slate-500 shrink-0">ETag</dt><dd class="font-mono text-xs break-all" x-text="cur.etag"></dd></div>
-            <div class="flex"><dt class="w-24 text-slate-500 shrink-0">Chave</dt><dd class="font-mono text-xs break-all" x-text="cur.key"></dd></div>
+            <div class="flex"><dt class="w-24 text-slate-500 shrink-0">{{col.key}}</dt><dd class="font-mono text-xs break-all" x-text="cur.key"></dd></div>
           </dl>
           <div class="border-t pt-4 space-y-3" x-show="curMeta">
-            <div class="font-medium">Metadados</div>
+            <div class="font-medium">{{meta.title}}</div>
             <label class="block"><span class="text-slate-500 text-xs">Content-Type</span><input x-model="metaForm.ct" class="w-full border rounded px-2 py-1 mt-0.5"></label>
-            <label class="block"><span class="text-slate-500 text-xs">Cache-Control</span><input x-model="metaForm.headers['cache-control']" class="w-full border rounded px-2 py-1 mt-0.5" placeholder="ex.: public, max-age=86400"></label>
+            <label class="block"><span class="text-slate-500 text-xs">Cache-Control</span><input x-model="metaForm.headers['cache-control']" class="w-full border rounded px-2 py-1 mt-0.5" placeholder="{{meta.cache_ph}}"></label>
             <label class="block"><span class="text-slate-500 text-xs">Content-Disposition</span><input x-model="metaForm.headers['content-disposition']" class="w-full border rounded px-2 py-1 mt-0.5"></label>
-            <label class="flex items-center gap-2"><input type="checkbox" x-model="metaForm.public"> Leitura pública (ACL public-read)</label>
+            <label class="flex items-center gap-2"><input type="checkbox" x-model="metaForm.public"> {{meta.public}}</label>
             <div>
               <div class="text-slate-500 text-xs mb-1">x-amz-meta-*</div>
               <template x-for="(row, i) in metaForm.meta" :key="i">
-                <div class="flex gap-1 mb-1"><input x-model="row.k" placeholder="nome" class="w-1/2 border rounded px-2 py-1"><input x-model="row.v" placeholder="valor" class="w-1/2 border rounded px-2 py-1">
+                <div class="flex gap-1 mb-1"><input x-model="row.k" placeholder="{{common.name_ph}}" class="w-1/2 border rounded px-2 py-1"><input x-model="row.v" placeholder="{{common.value_ph}}" class="w-1/2 border rounded px-2 py-1">
                   <button @click="metaForm.meta.splice(i,1)" class="text-slate-400">×</button></div>
               </template>
-              <button @click="metaForm.meta.push({k:'',v:''})" class="text-xs text-indigo-600">+ adicionar</button>
+              <button @click="metaForm.meta.push({k:'',v:''})" class="text-xs text-indigo-600">{{meta.add}}</button>
             </div>
             <div x-show="curMeta && curMeta.tags && Object.keys(curMeta.tags).length" class="text-xs"><span class="text-slate-500">Tags:</span> <span x-text="curMeta ? JSON.stringify(curMeta.tags||{}) : ''"></span></div>
-            <button @click="saveMeta()" class="w-full bg-slate-800 text-white rounded-lg py-2 hover:bg-slate-900">Salvar metadados</button>
+            <button @click="saveMeta()" class="w-full bg-slate-800 text-white rounded-lg py-2 hover:bg-slate-900">{{meta.save}}</button>
           </div>
           <div class="border-t pt-4 space-y-2">
-            <div class="font-medium">Link temporário (pré-assinado)</div>
+            <div class="font-medium">{{presign.title}}</div>
             <div class="flex gap-2"><select x-model="presignExp" class="border rounded px-2 py-1 flex-1">
-              <option value="900">15 minutos</option><option value="3600">1 hora</option><option value="86400">1 dia</option><option value="604800">7 dias</option></select>
-              <button @click="makePresign()" class="bg-slate-100 rounded px-3 hover:bg-slate-200">Gerar</button></div>
+              <option value="900">{{presign.15m}}</option><option value="3600">{{presign.1h}}</option><option value="86400">{{presign.1d}}</option><option value="604800">{{presign.7d}}</option></select>
+              <button @click="makePresign()" class="bg-slate-100 rounded px-3 hover:bg-slate-200">{{presign.make}}</button></div>
             <textarea x-show="presigned" x-model="presigned" readonly class="w-full border rounded p-2 text-xs h-24" @focus="$event.target.select()"></textarea>
           </div>
         </aside>
@@ -4189,28 +4514,28 @@ function admin_html(): string
 
       <template x-if="modal==='newBucket'">
         <form @submit.prevent="createBucket()" class="space-y-3">
-          <div class="text-lg font-semibold">Novo bucket</div>
-          <input x-model="bucketForm.name" placeholder="nome-do-bucket" class="w-full border rounded-lg px-3 py-2" required pattern="[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]" autofocus>
-          <p class="text-xs text-slate-500">3 a 63 caracteres: letras minúsculas, números, hífen e ponto.</p>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="bucketForm.public"> Leitura pública (qualquer um pode baixar e listar sem chave)</label>
-          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Criar</button></div>
+          <div class="text-lg font-semibold">{{newbucket.title}}</div>
+          <input x-model="bucketForm.name" placeholder="{{newbucket.ph}}" class="w-full border rounded-lg px-3 py-2" required pattern="[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]" autofocus>
+          <p class="text-xs text-slate-500">{{newbucket.rules}}</p>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="bucketForm.public"> {{newbucket.public}}</label>
+          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.create}}</button></div>
         </form>
       </template>
 
       <template x-if="modal==='mkdir'">
         <form @submit.prevent="mkdir()" class="space-y-3">
-          <div class="text-lg font-semibold">Nova pasta</div>
-          <input x-model="mkdirName" placeholder="nome" class="w-full border rounded-lg px-3 py-2" required autofocus>
-          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Criar</button></div>
+          <div class="text-lg font-semibold">{{bucket.new_folder}}</div>
+          <input x-model="mkdirName" placeholder="{{common.name_ph}}" class="w-full border rounded-lg px-3 py-2" required autofocus>
+          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.create}}</button></div>
         </form>
       </template>
 
       <template x-if="modal==='rename'">
         <form @submit.prevent="doRename()" class="space-y-3">
-          <div class="text-lg font-semibold">Renomear / mover</div>
-          <p class="text-xs text-slate-500">Caminho completo dentro do bucket. Use "/" para mover para outra pasta.</p>
+          <div class="text-lg font-semibold">{{rename.title}}</div>
+          <p class="text-xs text-slate-500">{{rename.help}}</p>
           <input x-model="renameTo" class="w-full border rounded-lg px-3 py-2 font-mono text-sm" required autofocus>
-          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Salvar</button></div>
+          <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.save}}</button></div>
         </form>
       </template>
 
@@ -4218,20 +4543,20 @@ function admin_html(): string
         <div>
           <template x-if="!createdKey">
             <form @submit.prevent="createKey()" class="space-y-3">
-              <div class="text-lg font-semibold">Nova chave de API</div>
-              <input x-model="keyForm.name" placeholder="Nome (ex.: backup-servidor)" class="w-full border rounded-lg px-3 py-2" required>
-              <select x-model="keyForm.perm" class="w-full border rounded-lg px-3 py-2"><option value="rw">Leitura e escrita</option><option value="ro">Somente leitura</option></select>
-              <input x-model="keyForm.buckets" placeholder="Buckets permitidos (* = todos)" class="w-full border rounded-lg px-3 py-2">
-              <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Criar</button></div>
+              <div class="text-lg font-semibold">{{newkey.title}}</div>
+              <input x-model="keyForm.name" placeholder="{{newkey.name_ph}}" class="w-full border rounded-lg px-3 py-2" required>
+              <select x-model="keyForm.perm" class="w-full border rounded-lg px-3 py-2"><option value="rw">{{perm.rw}}</option><option value="ro">{{perm.ro}}</option></select>
+              <input x-model="keyForm.buckets" placeholder="{{newkey.buckets_ph}}" class="w-full border rounded-lg px-3 py-2">
+              <div class="flex justify-end gap-2"><button type="button" @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.create}}</button></div>
             </form>
           </template>
           <template x-if="createdKey">
             <div class="space-y-3 text-sm">
-              <div class="text-lg font-semibold">Chave criada ✅</div>
+              <div class="text-lg font-semibold">{{newkey.created}}</div>
               <div><div class="text-slate-500 text-xs">Access Key</div><div class="font-mono bg-slate-100 rounded px-2 py-1 flex justify-between"><span x-text="createdKey.ak"></span><button @click="copy(createdKey.ak)">⧉</button></div></div>
               <div><div class="text-slate-500 text-xs">Secret Key</div><div class="font-mono bg-slate-100 rounded px-2 py-1 flex justify-between break-all"><span x-text="createdKey.sk"></span><button @click="copy(createdKey.sk)">⧉</button></div></div>
               <div><div class="text-slate-500 text-xs">Endpoint</div><div class="font-mono bg-slate-100 rounded px-2 py-1" x-text="ov.endpoint"></div></div>
-              <div class="flex justify-end"><button @click="createdKey=null; closeModal()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Fechar</button></div>
+              <div class="flex justify-end"><button @click="createdKey=null; closeModal()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.close}}</button></div>
             </div>
           </template>
         </div>
@@ -4239,49 +4564,49 @@ function admin_html(): string
 
       <template x-if="modal==='bucketSettings' && bs">
         <div class="space-y-4">
-          <div class="flex items-center"><div class="text-lg font-semibold flex-1">Configurar <span x-text="bs.name"></span></div><button @click="closeModal()" class="text-2xl leading-none text-slate-400">×</button></div>
+          <div class="flex items-center"><div class="text-lg font-semibold flex-1">{{bucket.configure}}: <span x-text="bs.name"></span></div><button @click="closeModal()" class="text-2xl leading-none text-slate-400">×</button></div>
           <div class="flex gap-1 border-b text-sm">
-            <template x-for="t in [['geral','Geral'],['cors','CORS'],['policy','Política']]">
+            <template x-for="t in [['geral', tr('bs.general')], ['cors', 'CORS'], ['policy', tr('bs.policy')]]">
               <button @click="bsTab=t[0]" class="px-3 py-2 -mb-px border-b-2" :class="bsTab===t[0]?'border-indigo-600 text-indigo-700':'border-transparent text-slate-500'" x-text="t[1]"></button>
             </template>
           </div>
           <div x-show="bsTab==='geral'" class="space-y-4 text-sm">
-            <label class="flex items-start gap-2"><input type="checkbox" x-model="bs.public" class="mt-1"><span><b>Leitura pública</b><br><span class="text-slate-500">Qualquer pessoa pode baixar e listar os arquivos pela URL <code x-text="ov.endpoint + '/' + bs.name + '/arquivo'"></code>, sem chave.</span></span></label>
-            <label class="block"><b>Apagar objetos automaticamente após</b>
-              <div class="flex items-center gap-2 mt-1"><input type="number" min="0" x-model.number="bs.expire_days" class="border rounded px-2 py-1 w-24"><span class="text-slate-500">dias (0 = nunca)</span></div></label>
+            <label class="flex items-start gap-2"><input type="checkbox" x-model="bs.public" class="mt-1"><span><b>{{common.public_read}}</b><br><span class="text-slate-500">{{bs.public_help}} <code x-text="ov.endpoint + '/' + bs.name + '/' + tr('bs.file')"></code></span></span></label>
+            <label class="block"><b>{{bs.expire}}</b>
+              <div class="flex items-center gap-2 mt-1"><input type="number" min="0" x-model.number="bs.expire_days" class="border rounded px-2 py-1 w-24"><span class="text-slate-500">{{bs.days}}</span></div></label>
             <div class="bg-slate-50 rounded-lg p-3 flex items-center gap-3">
-              <button @click="bucketStats()" class="px-3 py-1.5 rounded bg-white shadow-sm">Calcular uso</button>
-              <span x-show="bs.stats" x-text="bs.stats ? (bs.stats.count.toLocaleString('pt-BR') + ' objetos · ' + fmtSize(bs.stats.bytes) + (bs.stats.complete ? '' : ' (parcial)')) : ''"></span>
+              <button @click="bucketStats()" class="px-3 py-1.5 rounded bg-white shadow-sm">{{bs.calc}}</button>
+              <span x-show="bs.stats" x-text="bs.stats ? (tr('bs.stats', {count: bs.stats.count.toLocaleString(CFG.locale), size: fmtSize(bs.stats.bytes)}) + (bs.stats.complete ? '' : ' ' + tr('bs.partial'))) : ''"></span>
             </div>
             <div class="border border-red-200 rounded-lg p-3">
-              <div class="font-medium text-red-700 mb-1">Excluir bucket</div>
-              <label class="flex items-center gap-2 mb-2"><input type="checkbox" x-model="bs.force"> Apagar também todos os arquivos dentro dele</label>
-              <button @click="deleteBucket()" class="px-3 py-1.5 rounded bg-red-600 text-white">Excluir bucket</button>
+              <div class="font-medium text-red-700 mb-1">{{bs.delete}}</div>
+              <label class="flex items-center gap-2 mb-2"><input type="checkbox" x-model="bs.force"> {{bs.force}}</label>
+              <button @click="deleteBucket()" class="px-3 py-1.5 rounded bg-red-600 text-white">{{bs.delete}}</button>
             </div>
           </div>
           <div x-show="bsTab==='cors'" class="space-y-3 text-sm">
-            <p class="text-slate-500">Necessário para acessar o bucket direto do navegador (fetch, upload com URL pré-assinada etc.).</p>
+            <p class="text-slate-500">{{bs.cors_help}}</p>
             <template x-for="(r, i) in bs.cors" :key="i">
               <div class="border rounded-lg p-3 grid grid-cols-2 gap-2">
-                <label class="col-span-2">Origens <input x-model="r._origins" class="w-full border rounded px-2 py-1" placeholder="https://meusite.com, *"></label>
-                <label>Métodos <input x-model="r._methods" class="w-full border rounded px-2 py-1" placeholder="GET, PUT"></label>
-                <label>Cabeçalhos permitidos <input x-model="r._headers" class="w-full border rounded px-2 py-1" placeholder="*"></label>
-                <label>Cabeçalhos expostos <input x-model="r._expose" class="w-full border rounded px-2 py-1" placeholder="ETag"></label>
+                <label class="col-span-2">{{cors.origins}} <input x-model="r._origins" class="w-full border rounded px-2 py-1" placeholder="https://example.com, *"></label>
+                <label>{{cors.methods}} <input x-model="r._methods" class="w-full border rounded px-2 py-1" placeholder="GET, PUT"></label>
+                <label>{{cors.allowed}} <input x-model="r._headers" class="w-full border rounded px-2 py-1" placeholder="*"></label>
+                <label>{{cors.expose}} <input x-model="r._expose" class="w-full border rounded px-2 py-1" placeholder="ETag"></label>
                 <label>Max-Age (s) <input x-model="r.max_age" class="w-full border rounded px-2 py-1" placeholder="3600"></label>
-                <button @click="bs.cors.splice(i,1)" class="col-span-2 text-right text-red-600 text-xs">remover regra</button>
+                <button @click="bs.cors.splice(i,1)" class="col-span-2 text-right text-red-600 text-xs">{{cors.remove}}</button>
               </div>
             </template>
             <div class="flex gap-3">
-              <button @click="bs.cors.push({_origins:'*',_methods:'GET, PUT, POST, DELETE, HEAD',_headers:'*',_expose:'ETag',max_age:3600})" class="text-indigo-600">+ Regra que permite tudo</button>
-              <button @click="bs.cors.push({_origins:'',_methods:'GET',_headers:'',_expose:'',max_age:''})" class="text-indigo-600">+ Regra vazia</button>
+              <button @click="bs.cors.push({_origins:'*',_methods:'GET, PUT, POST, DELETE, HEAD',_headers:'*',_expose:'ETag',max_age:3600})" class="text-indigo-600">{{cors.allow_all}}</button>
+              <button @click="bs.cors.push({_origins:'',_methods:'GET',_headers:'',_expose:'',max_age:''})" class="text-indigo-600">{{cors.empty}}</button>
             </div>
           </div>
           <div x-show="bsTab==='policy'" class="space-y-2 text-sm">
-            <p class="text-slate-500">Política de bucket no formato da AWS (só é avaliado o acesso anônimo, com <code>Principal: "*"</code>). Ex.: liberar leitura só de <code>public/*</code>.</p>
+            <p class="text-slate-500">{{policy.help_html}}</p>
             <textarea x-model="bs.policy" class="w-full h-56 border rounded p-2 font-mono text-xs" placeholder='{"Version":"2012-10-17","Statement":[...]}'></textarea>
-            <button @click="bs.policy = examplePolicy(bs.name)" class="text-indigo-600">Inserir exemplo</button>
+            <button @click="bs.policy = examplePolicy(bs.name)" class="text-indigo-600">{{policy.example}}</button>
           </div>
-          <div class="flex justify-end gap-2 pt-2 border-t"><button @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">Cancelar</button><button @click="saveBucketSettings()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">Salvar</button></div>
+          <div class="flex justify-end gap-2 pt-2 border-t"><button @click="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100">{{common.cancel}}</button><button @click="saveBucketSettings()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white">{{common.save}}</button></div>
         </div>
       </template>
     </div>
@@ -4290,8 +4615,8 @@ function admin_html(): string
   <!-- ============ UPLOAD QUEUE ============ -->
   <div x-show="queue.length" class="fixed bottom-4 right-4 z-40 w-96 bg-white rounded-xl shadow-xl overflow-hidden text-sm">
     <div class="flex items-center px-4 py-2 bg-slate-800 text-white">
-      <span class="flex-1">Envios (<span x-text="queue.filter(q=>q.status==='ok').length"></span>/<span x-text="queue.length"></span>)</span>
-      <button @click="queue = queue.filter(q => q.status==='uploading' || q.status==='waiting')" class="text-xs text-slate-300 hover:text-white">limpar concluídos</button>
+      <span class="flex-1" x-text="tr('queue.title', {done: queue.filter(q => q.status === 'ok').length, total: queue.length})"></span>
+      <button @click="queue = queue.filter(q => q.status==='uploading' || q.status==='waiting')" class="text-xs text-slate-300 hover:text-white">{{queue.clear}}</button>
     </div>
     <div class="max-h-64 overflow-y-auto divide-y">
       <template x-for="q in queue" :key="q.id">
@@ -4314,6 +4639,7 @@ function admin_html(): string
 
 <script>
 const CFG = __CFG__;
+function tr(k, p) { let s = CFG.T[k] ?? k; if (p) for (const n in p) s = s.split('{' + n + '}').join(p[n]); return s; }
 const API = CFG.base + '/api/';
 
 function app() {
@@ -4362,7 +4688,7 @@ function app() {
       let data = {};
       try { data = await r.json(); } catch (e) {}
       if (r.status === 401 && data.code === 'login') { this.user = null; throw new Error(data.error); }
-      if (!r.ok) throw new Error(data.error || ('Erro HTTP ' + r.status));
+      if (!r.ok) throw new Error(data.error || tr('err.http', {status: r.status}));
       return data;
     },
     toast(msg, error = false) {
@@ -4425,11 +4751,11 @@ function app() {
       return '📦';
     },
     fmtSize(n) { if (n == null) return '—'; const u = ['B','KB','MB','GB','TB']; let i = 0; n = Number(n); while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; },
-    fmtDate(ts) { return ts ? new Date(ts * 1000).toLocaleString('pt-BR') : '—'; },
+    fmtDate(ts) { return ts ? new Date(ts * 1000).toLocaleString(CFG.locale) : '—'; },
 
     async preview(f) {
       this.cur = f; this.curMeta = null; this.curText = ''; this.presigned = ''; this.modal = 'preview';
-      if (this.kind(f) === 'text') this.api('text', {bucket: this.bucket, key: f.key}).then(r => { if (this.cur === f) this.curText = r.text + (r.truncated ? '\n\n… (mostrando os primeiros 256 KB)' : ''); }).catch(e => this.curText = e.message);
+      if (this.kind(f) === 'text') this.api('text', {bucket: this.bucket, key: f.key}).then(r => { if (this.cur === f) this.curText = r.text + (r.truncated ? '\n\n' + tr('preview.truncated') : ''); }).catch(e => this.curText = e.message);
       try {
         const m = await this.api('head', {bucket: this.bucket, key: f.key});
         if (this.cur !== f) return;
@@ -4451,7 +4777,7 @@ function app() {
     },
     async saveMeta() {
       const meta = {}; this.metaForm.meta.forEach(r => { if (r.k.trim()) meta[r.k.trim()] = r.v; });
-      await this.run(() => this.api('meta_save', {bucket: this.bucket, key: this.cur.key, ct: this.metaForm.ct, public: this.metaForm.public, meta, headers: this.metaForm.headers}), 'Metadados salvos');
+      await this.run(() => this.api('meta_save', {bucket: this.bucket, key: this.cur.key, ct: this.metaForm.ct, public: this.metaForm.public, meta, headers: this.metaForm.headers}), tr('toast.meta_saved'));
       this.cur.ct = this.metaForm.ct; this.cur.public = this.metaForm.public;
     },
     async makePresign() {
@@ -4461,21 +4787,21 @@ function app() {
     async copyLink(f) {
       const pub = (this.ov.buckets.find(b => b.name === this.bucket) || {}).public || f.public;
       const r = await this.run(() => this.api('presign', {bucket: this.bucket, key: f.key, expires: 604800}));
-      await this.copy(pub ? r.public_url : r.url, pub ? 'Link público copiado' : 'Link temporário (7 dias) copiado');
+      await this.copy(pub ? r.public_url : r.url, pub ? tr('toast.public_link') : tr('toast.temp_link'));
     },
-    async copy(text, msg = 'Copiado') {
+    async copy(text, msg = tr('toast.copied')) {
       try { await navigator.clipboard.writeText(text); this.toast(msg); }
-      catch (e) { window.prompt('Copie:', text); }
+      catch (e) { window.prompt(tr('prompt.copy'), text); }
     },
     downloadSelected() {
       this.selected.forEach((k, i) => setTimeout(() => { const a = document.createElement('a'); a.href = this.downloadUrl({key: k}); a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }, i * 400));
     },
     async deleteKeys(keys) {
       const folders = keys.filter(k => k.endsWith('/')).length;
-      const msg = keys.length === 1 ? ('Excluir "' + keys[0] + '"' + (folders ? ' e todo o conteúdo da pasta' : '') + '?') : ('Excluir ' + keys.length + ' itens?');
+      const msg = keys.length === 1 ? tr(folders ? 'confirm.delete_folder' : 'confirm.delete_one', {name: keys[0]}) : tr('confirm.delete_many', {n: keys.length});
       if (!confirm(msg)) return;
       const r = await this.run(() => this.api('delete', {bucket: this.bucket, keys}));
-      this.toast(r.deleted + ' objeto(s) excluído(s)');
+      this.toast(tr('toast.deleted', {n: r.deleted}));
       if (this.modal === 'preview') this.closeModal();
       this.reload();
     },
@@ -4485,7 +4811,7 @@ function app() {
     },
     openRename(key) { this.renameFrom = key; this.renameTo = key; this.modal = 'rename'; },
     async doRename() {
-      await this.run(() => this.api('rename', {bucket: this.bucket, from: this.renameFrom, to: this.renameTo}), 'Movido');
+      await this.run(() => this.api('rename', {bucket: this.bucket, from: this.renameFrom, to: this.renameTo}), tr('toast.moved'));
       this.closeModal(); this.reload();
     },
     openModal(m) { this.modal = m; },
@@ -4560,16 +4886,16 @@ function app() {
         x.onload = () => {
           if (x.status >= 200 && x.status < 300) return resolve();
           let msg = 'HTTP ' + x.status; try { msg = JSON.parse(x.responseText).error || msg; } catch (e) {}
-          const err = new Error(x.status === 413 ? 'Parte grande demais para o servidor' : msg); err.status = x.status; reject(err);
+          const err = new Error(x.status === 413 ? tr('up.too_big') : msg); err.status = x.status; reject(err);
         };
-        x.onerror = () => { const err = new Error('Falha de rede'); err.status = 0; reject(err); };
+        x.onerror = () => { const err = new Error(tr('up.network')); err.status = 0; reject(err); };
         x.send(blob);
       });
     },
 
     // ---------- buckets
     async createBucket() {
-      await this.run(() => this.api('bucket_create', this.bucketForm), 'Bucket criado');
+      await this.run(() => this.api('bucket_create', this.bucketForm), tr('toast.bucket_created'));
       const name = this.bucketForm.name; this.bucketForm = {name: '', public: false}; this.closeModal();
       await this.loadOverview(); this.openBucket(name);
     },
@@ -4584,13 +4910,13 @@ function app() {
       const split = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
       const body = {name: this.bs.name, public: this.bs.public, policy: this.bs.policy, expire_days: this.bs.expire_days,
         cors: this.bs.cors.map(c => ({origins: split(c._origins), methods: split(c._methods), headers: split(c._headers), expose: split(c._expose), max_age: c.max_age}))};
-      await this.run(() => this.api('bucket_save', body), 'Configurações salvas');
+      await this.run(() => this.api('bucket_save', body), tr('toast.settings_saved'));
       this.closeModal(); this.loadOverview();
     },
     async bucketStats() { this.bs.stats = await this.run(() => this.api('bucket_stats', {name: this.bs.name})); },
     async deleteBucket() {
-      if (!confirm('Excluir o bucket "' + this.bs.name + '"' + (this.bs.force ? ' E TODOS OS ARQUIVOS' : '') + '? Não dá para desfazer.')) return;
-      await this.run(() => this.api('bucket_delete', {name: this.bs.name, force: this.bs.force}), 'Bucket excluído');
+      if (!confirm(tr(this.bs.force ? 'confirm.delete_bucket_all' : 'confirm.delete_bucket', {name: this.bs.name}))) return;
+      await this.run(() => this.api('bucket_delete', {name: this.bs.name, force: this.bs.force}), tr('toast.bucket_deleted'));
       this.closeModal(); this.view = 'home'; this.setHash(); this.loadOverview();
     },
     examplePolicy(b) {
@@ -4603,10 +4929,10 @@ function app() {
       const r = await this.run(() => this.api('key_create', this.keyForm));
       this.createdKey = r.key; this.loadKeys(); this.loadOverview();
     },
-    async updateKey(k, patch) { await this.run(() => this.api('key_update', {ak: k.ak, ...patch}), 'Chave atualizada'); this.loadKeys(); },
+    async updateKey(k, patch) { await this.run(() => this.api('key_update', {ak: k.ak, ...patch}), tr('toast.key_updated')); this.loadKeys(); },
     async deleteKey(k) {
-      if (!confirm('Excluir a chave "' + k.name + '" (' + k.ak + ')? Clientes usando ela vão parar de funcionar.')) return;
-      await this.run(() => this.api('key_delete', {ak: k.ak}), 'Chave excluída'); this.loadKeys(); this.loadOverview();
+      if (!confirm(tr('confirm.delete_key', {name: k.name, ak: k.ak}))) return;
+      await this.run(() => this.api('key_delete', {ak: k.ak}), tr('toast.key_deleted')); this.loadKeys(); this.loadOverview();
     },
 
     // ---------- settings
@@ -4617,27 +4943,27 @@ function app() {
       if (!this.keys.length) this.api('keys').then(r => this.keys = r.keys).catch(() => {});
     },
     snippet() {
-      const k = this.keys.find(k => k.active) || {ak: 'SUA_ACCESS_KEY', sk: 'SEU_SECRET'};
-      const ep = this.ov.endpoint, rg = this.ov.region, b = (this.ov.buckets[0] || {}).name || 'meu-bucket';
+      const k = this.keys.find(k => k.active) || {ak: 'YOUR_ACCESS_KEY', sk: 'YOUR_SECRET_KEY'};
+      const ep = this.ov.endpoint, rg = this.ov.region, b = (this.ov.buckets[0] || {}).name || 'my-bucket';
       switch (this.snippetTab) {
-        case 'aws': return `aws configure set aws_access_key_id ${k.ak} --profile s3php\naws configure set aws_secret_access_key ${k.sk} --profile s3php\naws configure set region ${rg} --profile s3php\naws configure set s3.addressing_style path --profile s3php\n\naws --profile s3php --endpoint-url ${ep} s3 ls\naws --profile s3php --endpoint-url ${ep} s3 cp foto.jpg s3://${b}/\naws --profile s3php --endpoint-url ${ep} s3 sync ./pasta s3://${b}/pasta`;
-        case 'rclone': return `# ~/.config/rclone/rclone.conf\n[s3php]\ntype = s3\nprovider = Other\naccess_key_id = ${k.ak}\nsecret_access_key = ${k.sk}\nregion = ${rg}\nendpoint = ${ep}\nforce_path_style = true\n\n# uso\nrclone ls s3php:${b}\nrclone copy ./pasta s3php:${b}/pasta`;
-        case 'python': return `import boto3\nfrom botocore.config import Config\n\ns3 = boto3.client(\n    "s3",\n    endpoint_url="${ep}",\n    aws_access_key_id="${k.ak}",\n    aws_secret_access_key="${k.sk}",\n    region_name="${rg}",\n    config=Config(s3={"addressing_style": "path"}),\n)\ns3.upload_file("foto.jpg", "${b}", "foto.jpg")\nprint(s3.list_objects_v2(Bucket="${b}").get("Contents", []))`;
-        case 'js': return `import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";\n\nconst s3 = new S3Client({\n  endpoint: "${ep}",\n  region: "${rg}",\n  forcePathStyle: true,\n  requestChecksumCalculation: "WHEN_REQUIRED", // necessário em hospedagens com PHP-FPM\n  credentials: { accessKeyId: "${k.ak}", secretAccessKey: "${k.sk}" },\n});\nawait s3.send(new PutObjectCommand({ Bucket: "${b}", Key: "ola.txt", Body: "Olá!" }));`;
-        case 'php': return `$s3 = new Aws\\S3\\S3Client([\n    'version' => 'latest',\n    'region' => '${rg}',\n    'endpoint' => '${ep}',\n    'use_path_style_endpoint' => true,\n    'credentials' => ['key' => '${k.ak}', 'secret' => '${k.sk}'],\n]);\n$s3->putObject(['Bucket' => '${b}', 'Key' => 'ola.txt', 'Body' => 'Olá!']);`;
+        case 'aws': return `aws configure set aws_access_key_id ${k.ak} --profile s3php\naws configure set aws_secret_access_key ${k.sk} --profile s3php\naws configure set region ${rg} --profile s3php\naws configure set s3.addressing_style path --profile s3php\n\naws --profile s3php --endpoint-url ${ep} s3 ls\naws --profile s3php --endpoint-url ${ep} s3 cp photo.jpg s3://${b}/\naws --profile s3php --endpoint-url ${ep} s3 sync ./folder s3://${b}/folder`;
+        case 'rclone': return `# ~/.config/rclone/rclone.conf\n[s3php]\ntype = s3\nprovider = Other\naccess_key_id = ${k.ak}\nsecret_access_key = ${k.sk}\nregion = ${rg}\nendpoint = ${ep}\nforce_path_style = true\n\n# ${tr('snip.usage')}\nrclone ls s3php:${b}\nrclone copy ./folder s3php:${b}/folder`;
+        case 'python': return `import boto3\nfrom botocore.config import Config\n\ns3 = boto3.client(\n    "s3",\n    endpoint_url="${ep}",\n    aws_access_key_id="${k.ak}",\n    aws_secret_access_key="${k.sk}",\n    region_name="${rg}",\n    config=Config(s3={"addressing_style": "path"}),\n)\ns3.upload_file("photo.jpg", "${b}", "photo.jpg")\nprint(s3.list_objects_v2(Bucket="${b}").get("Contents", []))`;
+        case 'js': return `import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";\n\nconst s3 = new S3Client({\n  endpoint: "${ep}",\n  region: "${rg}",\n  forcePathStyle: true,\n  requestChecksumCalculation: "WHEN_REQUIRED", // ${tr('snip.fpm')}\n  credentials: { accessKeyId: "${k.ak}", secretAccessKey: "${k.sk}" },\n});\nawait s3.send(new PutObjectCommand({ Bucket: "${b}", Key: "hello.txt", Body: "Hello!" }));`;
+        case 'php': return `$s3 = new Aws\\S3\\S3Client([\n    'version' => 'latest',\n    'region' => '${rg}',\n    'endpoint' => '${ep}',\n    'use_path_style_endpoint' => true,\n    'credentials' => ['key' => '${k.ak}', 'secret' => '${k.sk}'],\n]);\n$s3->putObject(['Bucket' => '${b}', 'Key' => 'hello.txt', 'Body' => 'Hello!']);`;
       }
     },
     async changePassword() {
-      await this.run(() => this.api('password', this.pwForm), 'Senha alterada');
+      await this.run(() => this.api('password', this.pwForm), tr('toast.pw_changed'));
       this.user = this.pwForm.user || this.user; this.pwForm.old = ''; this.pwForm.new = '';
     },
     async runGc() {
       const r = await this.run(() => this.api('gc'));
-      this.toast(r.busy ? 'Já existe uma limpeza em andamento' : `Limpeza: ${r.tmp} temporários, ${r.multipart} multipart, ${r.expired} expirados, ${r.thumbs} miniaturas`);
+      this.toast(r.busy ? tr('toast.gc_busy') : tr('toast.gc_done', {tmp: r.tmp, mp: r.multipart, exp: r.expired, th: r.thumbs}));
       this.loadSettings();
     },
     async abortUpload(u) {
-      await this.run(() => this.api('up_abort', {id: u.id}), 'Envio cancelado'); this.loadSettings();
+      await this.run(() => this.api('up_abort', {id: u.id}), tr('toast.upload_cancelled')); this.loadSettings();
     },
   };
 }
@@ -4696,15 +5022,15 @@ function setup_checks(): array
     $app = app_dir();
     $disabled = array_map('trim', explode(',', (string)ini_get('disable_functions')));
     $c = [];
-    $c[] = ['PHP 8.1 ou mais novo', version_compare(PHP_VERSION, '8.1.0', '>='), 'Versão atual: ' . PHP_VERSION, true];
-    foreach (['hash', 'json', 'simplexml', 'pcre'] as $ext) $c[] = ["Extensão $ext", extension_loaded($ext), '', true];
-    $c[] = ['Extensão mbstring', extension_loaded('mbstring'), 'Opcional', false];
-    $c[] = ['Extensão GD (miniaturas no painel)', extension_loaded('gd'), 'Opcional: sem ela o painel mostra ícones no lugar das miniaturas', false];
-    $c[] = ['Pasta do script gravável (para criar config.php)', is_writable($app), $app, false];
-    $c[] = ['set_time_limit liberado', !in_array('set_time_limit', $disabled, true), 'Uploads e downloads grandes podem ser interrompidos em ' . ini_get('max_execution_time') . 's', false];
-    $c[] = ['memory_limit', true, (string)ini_get('memory_limit') . ' (o servidor usa memória constante; 64M bastam)', false];
+    $c[] = [t('chk.php'), version_compare(PHP_VERSION, '8.1.0', '>='), t('chk.php_cur', ['v' => PHP_VERSION]), true];
+    foreach (['hash', 'json', 'simplexml', 'pcre'] as $ext) $c[] = [t('chk.ext', ['ext' => $ext]), extension_loaded($ext), '', true];
+    $c[] = [t('chk.ext', ['ext' => 'mbstring']), extension_loaded('mbstring'), t('chk.optional'), false];
+    $c[] = [t('chk.gd'), extension_loaded('gd'), t('chk.gd_note'), false];
+    $c[] = [t('chk.writable'), is_writable($app), $app, false];
+    $c[] = [t('chk.time_limit'), !in_array('set_time_limit', $disabled, true), t('chk.time_limit_note', ['s' => ini_get('max_execution_time')]), false];
+    $c[] = ['memory_limit', true, t('chk.memory_note', ['v' => (string)ini_get('memory_limit')]), false];
     $free = @disk_free_space($app);
-    $c[] = ['Espaço livre em disco', $free === false || $free > 100 * 1048576, $free === false ? 'desconhecido' : human_bytes($free), false];
+    $c[] = [t('chk.disk'), $free === false || $free > 100 * 1048576, $free === false ? t('setup.unknown') : human_bytes($free), false];
     return $c;
 }
 
@@ -4722,24 +5048,24 @@ function setup_default_data_dir(): string
 function setup_install(array $in): array
 {
     $cfgFile = app_dir() . '/config.php';
-    if (is_file($cfgFile)) throw new RuntimeException('Já instalado.');
-    foreach (setup_checks() as [$name, $ok, , $required]) if ($required && !$ok) throw new RuntimeException("Requisito não atendido: $name");
+    if (is_file($cfgFile)) throw new RuntimeException(t('err.installed'));
+    foreach (setup_checks() as [$name, $ok, , $required]) if ($required && !$ok) throw new RuntimeException(t('err.requirement', ['name' => $name]));
 
     $dataDir = rtrim(trim((string)($in['data_dir'] ?? '')), '/');
     $user = trim((string)($in['user'] ?? ''));
     $pass = (string)($in['pass'] ?? '');
     $region = trim((string)($in['region'] ?? 'us-east-1')) ?: 'us-east-1';
-    if ($dataDir === '') throw new RuntimeException('Informe a pasta de dados.');
+    if ($dataDir === '') throw new RuntimeException(t('err.data_dir_empty'));
     if ($dataDir[0] !== '/' && !preg_match('#^[A-Za-z]:[\\\\/]#', $dataDir)) $dataDir = app_dir() . '/' . $dataDir;
-    if ($user === '' || !preg_match('/^[A-Za-z0-9_.@-]{3,64}$/', $user)) throw new RuntimeException('Usuário inválido (3 a 64 caracteres: letras, números, _ . @ -).');
-    if (strlen($pass) < 8) throw new RuntimeException('A senha precisa ter pelo menos 8 caracteres.');
-    if (!preg_match('/^[a-z0-9-]{2,32}$/', $region)) throw new RuntimeException('Região inválida (ex.: us-east-1).');
+    if ($user === '' || !preg_match('/^[A-Za-z0-9_.@-]{3,64}$/', $user)) throw new RuntimeException(t('err.bad_user'));
+    if (strlen($pass) < 8) throw new RuntimeException(t('err.pass_min'));
+    if (!preg_match('/^[a-z0-9-]{2,32}$/', $region)) throw new RuntimeException(t('err.bad_region'));
 
-    if (!is_dir($dataDir) && !@mkdir($dataDir, 0755, true)) throw new RuntimeException("Não foi possível criar a pasta $dataDir. Crie-a pelo gerenciador de arquivos e dê permissão de escrita.");
-    if (!is_writable($dataDir)) throw new RuntimeException("A pasta $dataDir não tem permissão de escrita.");
+    if (!is_dir($dataDir) && !@mkdir($dataDir, 0755, true)) throw new RuntimeException(t('err.mkdir', ['dir' => $dataDir]));
+    if (!is_writable($dataDir)) throw new RuntimeException(t('err.not_writable', ['dir' => $dataDir]));
     $dataDir = realpath($dataDir) ?: $dataDir;
     if (!dir_is_empty($dataDir) && !is_file($dataDir . '/keys.json') && !is_dir($dataDir . '/buckets')) {
-        throw new RuntimeException("A pasta $dataDir já tem arquivos. Use uma pasta vazia (ou a pasta de dados de uma instalação anterior).");
+        throw new RuntimeException(t('err.not_empty', ['dir' => $dataDir]));
     }
     foreach (['buckets', 'multipart', 'tmp', 'locks', 'thumbs'] as $d) @mkdir("$dataDir/$d", 0755, true);
     // Block direct web access to the data folder (Apache/LiteSpeed and IIS).
@@ -4802,21 +5128,24 @@ function setup_page(): void
         'viaIndex' => Req::$viaIndex,
         'script' => $_SERVER['SCRIPT_NAME'] ?? '/index.php',
         'blocked' => $blocked,
-    ], JSON_UNESCAPED_SLASHES);
+        'T' => i18n_strings(),
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
     $dataDir = h(setup_default_data_dir());
-    $server = h($_SERVER['SERVER_SOFTWARE'] ?? 'desconhecido');
+    $server = h($_SERVER['SERVER_SOFTWARE'] ?? t('setup.unknown'));
+    $htmlLang = S3PHP_LOCALES[ui_lang()];
+    $langSelect = i18n_select('text-sm text-slate-500 bg-white border rounded px-2 py-1');
     $version = S3PHP_VERSION;
-    echo <<<HTML
+    $html = <<<HTML
 <!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S3PHP · Instalação</title><script src="https://cdn.tailwindcss.com"></script></head>
+<html lang="$htmlLang"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S3PHP · {{setup.title}}</title><script src="https://cdn.tailwindcss.com"></script></head>
 <body class="bg-slate-100 text-slate-800">
 <div class="max-w-2xl mx-auto py-10 px-4 space-y-6">
-  <div><div class="text-3xl font-bold">S3<span class="text-indigo-600">PHP</span> <span class="text-sm text-slate-400 font-normal">v$version</span></div>
-  <p class="text-slate-500">Transforme esta hospedagem numa API compatível com S3. Este assistente aparece só uma vez.</p></div>
+  <div class="flex items-start gap-4"><div class="flex-1"><div class="text-3xl font-bold">S3<span class="text-indigo-600">PHP</span> <span class="text-sm text-slate-400 font-normal">v$version</span></div>
+  <p class="text-slate-500">{{setup.intro}}</p></div>$langSelect</div>
 
   <div class="bg-white rounded-xl shadow-sm p-5">
-    <div class="font-semibold mb-2">1. Verificação do servidor <span class="text-xs text-slate-400 font-normal">($server)</span></div>
+    <div class="font-semibold mb-2">{{setup.step1}} <span class="text-xs text-slate-400 font-normal">($server)</span></div>
     <table class="w-full text-sm">$rows
       <tbody id="probes"></tbody>
     </table>
@@ -4824,24 +5153,25 @@ function setup_page(): void
   </div>
 
   <form id="f" class="bg-white rounded-xl shadow-sm p-5 space-y-4">
-    <div class="font-semibold">2. Configuração</div>
-    <label class="block text-sm"><span class="font-medium">Pasta de dados</span>
+    <div class="font-semibold">{{setup.step2}}</div>
+    <label class="block text-sm"><span class="font-medium">{{sys.data_dir}}</span>
       <input name="data_dir" value="$dataDir" class="mt-1 w-full border rounded-lg px-3 py-2 font-mono text-sm" required>
-      <span class="text-xs text-slate-500">Onde os arquivos ficam. De preferência <b>fora</b> da pasta pública (public_html). Se ficar dentro, ela é protegida por .htaccess.</span></label>
+      <span class="text-xs text-slate-500">{{setup.data_dir_help_html}}</span></label>
     <div class="grid sm:grid-cols-2 gap-4">
-      <label class="block text-sm"><span class="font-medium">Usuário do painel</span><input name="user" value="admin" class="mt-1 w-full border rounded-lg px-3 py-2" required></label>
-      <label class="block text-sm"><span class="font-medium">Senha do painel</span><input name="pass" type="password" minlength="8" class="mt-1 w-full border rounded-lg px-3 py-2" required placeholder="mínimo 8 caracteres"></label>
+      <label class="block text-sm"><span class="font-medium">{{setup.user}}</span><input name="user" value="admin" class="mt-1 w-full border rounded-lg px-3 py-2" required></label>
+      <label class="block text-sm"><span class="font-medium">{{setup.pass}}</span><input name="pass" type="password" minlength="8" class="mt-1 w-full border rounded-lg px-3 py-2" required placeholder="{{setup.pass_ph}}"></label>
     </div>
-    <label class="block text-sm"><span class="font-medium">Região</span><input name="region" value="us-east-1" class="mt-1 w-40 border rounded-lg px-3 py-2">
-      <span class="text-xs text-slate-500 block">Só um rótulo: os clientes precisam usar a mesma. "us-east-1" é o padrão de quase todos.</span></label>
+    <label class="block text-sm"><span class="font-medium block">{{home.region}}</span><input name="region" value="us-east-1" class="mt-1 w-40 border rounded-lg px-3 py-2">
+      <span class="text-xs text-slate-500 block">{{setup.region_help}}</span></label>
     <p id="err" class="hidden text-sm text-red-600"></p>
-    <button id="go" class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-5 py-2 font-medium disabled:opacity-50">Instalar</button>
+    <button id="go" class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-5 py-2 font-medium disabled:opacity-50">{{setup.install}}</button>
   </form>
 
   <div id="done" class="hidden bg-white rounded-xl shadow-sm p-5 space-y-3 text-sm"></div>
 </div>
 <script>
 const V = $vars;
+function tr(k, p) { let s = V.T[k] ?? k; if (p) for (const n in p) s = s.split('{' + n + '}').join(p[n]); return s; }
 const root = V.viaIndex ? V.base.replace(/\/index\.php$/, '') : V.base;
 const probesEl = document.getElementById('probes');
 function row(ok, name, note) {
@@ -4860,31 +5190,31 @@ let endpointBase = root;
   const help = [];
   let r = await probe(root, 'PUT');
   let rewrite = r.status === 200;
-  row(rewrite, 'URLs amigáveis (mod_rewrite / .htaccess)', rewrite ? 'ok' : 'não funcionou: o endpoint vai usar /index.php no caminho');
+  row(rewrite, tr('probe.rewrite'), rewrite ? tr('probe.ok') : tr('probe.rewrite_fail'));
   if (!rewrite) {
     endpointBase = root + '/index.php';
     r = await probe(endpointBase, 'PUT');
-    help.push('Sem rewrite, use o endpoint <code>' + location.origin + endpointBase + '</code>. Alguns clientes não aceitam caminho no endpoint; ative o mod_rewrite (o .htaccess já vem pronto) ou configure o nginx conforme o README.');
+    help.push(tr('probe.rewrite_help_html', {ep: esc(location.origin + endpointBase)}));
   }
-  row(r.status === 200 && r.method === 'PUT' && r.len === 5, 'Método PUT com corpo', r.status === 200 ? 'ok' : 'bloqueado (HTTP ' + r.status + ')');
-  if (r.status !== 200) help.push('O servidor bloqueia PUT. Peça ao suporte da hospedagem para liberar os métodos PUT e DELETE (costuma ser regra do mod_security).');
+  row(r.status === 200 && r.method === 'PUT' && r.len === 5, tr('probe.put'), r.status === 200 ? tr('probe.ok') : tr('probe.blocked', {s: r.status}));
+  if (r.status !== 200) help.push(esc(tr('probe.put_help')));
   const authOk = r.status === 200 && (r.auth || '').includes('probe');
-  row(authOk, 'Cabeçalho Authorization chega ao PHP', authOk ? 'ok' : 'removido pelo servidor');
-  if (r.status === 200 && !authOk) help.push('O cabeçalho Authorization não chega ao PHP. O .htaccess incluído já tenta resolver isso; se continuar, peça ao suporte para habilitar <code>CGIPassAuth On</code>.');
+  row(authOk, tr('probe.auth'), authOk ? tr('probe.ok') : tr('probe.stripped'));
+  if (r.status === 200 && !authOk) help.push(tr('probe.auth_help_html'));
   if (r.sapi === 'fpm-fcgi' || r.sapi === 'cgi-fcgi') {
-    row(null, 'PHP via FastCGI (' + r.sapi + ')', 'uploads precisam de Content-Length');
-    help.push('O PHP roda via FastCGI, que não recebe corpos com "Transfer-Encoding: chunked". AWS CLI, boto3 e rclone funcionam normalmente. No AWS SDK para JavaScript, use <code>requestChecksumCalculation: "WHEN_REQUIRED"</code> (o exemplo do painel já traz isso).');
+    row(null, tr('probe.fcgi', {sapi: esc(r.sapi)}), tr('probe.fcgi_note'));
+    help.push(tr('probe.fcgi_help_html'));
   }
   try {
     const hd = await fetch(endpointBase + '/_setup/probe', {method: 'HEAD'});
     const cl = hd.headers.get('content-length');
-    row(!!cl && cl !== '0', 'Content-Length nas respostas HEAD', cl && cl !== '0' ? 'ok' : 'removido pelo servidor');
-    if (!cl || cl === '0') help.push('O servidor remove o Content-Length das respostas (comum em Apache + PHP-FPM sem mod_headers). Clientes S3 não vão saber o tamanho dos arquivos em HEAD. Peça ao suporte para ativar o <b>mod_headers</b> (o .htaccess incluído corrige o resto).');
+    row(!!cl && cl !== '0', tr('probe.head'), cl && cl !== '0' ? tr('probe.ok') : tr('probe.stripped'));
+    if (!cl || cl === '0') help.push(tr('probe.head_help_html'));
   } catch (e) {}
   const d = await probe(endpointBase, 'DELETE');
-  row(d.status === 200 && d.method === 'DELETE', 'Método DELETE', d.status === 200 ? 'ok' : 'bloqueado (HTTP ' + d.status + ')');
+  row(d.status === 200 && d.method === 'DELETE', tr('probe.delete'), d.status === 200 ? tr('probe.ok') : tr('probe.blocked', {s: d.status}));
   const clock = Math.abs(Date.now() - Date.parse((await fetch(location.href, {method: 'HEAD'})).headers.get('date') || new Date().toUTCString()));
-  row(clock < 600000 ? true : false, 'Relógio do servidor', clock < 600000 ? 'ok' : 'diferença de ' + Math.round(clock / 60000) + ' min: assinaturas S3 exigem menos de 15 min');
+  row(clock < 600000, tr('probe.clock'), clock < 600000 ? tr('probe.ok') : tr('probe.clock_off', {m: Math.round(clock / 60000)}));
   if (help.length) { const el = document.getElementById('probeHelp'); el.innerHTML = help.join('<br><br>'); el.classList.remove('hidden'); }
   if (V.blocked) { document.getElementById('go').disabled = true; }
 })();
@@ -4892,26 +5222,26 @@ let endpointBase = root;
 document.getElementById('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = document.getElementById('err'); err.classList.add('hidden');
-  const btn = document.getElementById('go'); btn.disabled = true; btn.textContent = 'Instalando…';
+  const btn = document.getElementById('go'); btn.disabled = true; btn.textContent = tr('setup.installing');
   const body = Object.fromEntries(new FormData(e.target));
   try {
     const r = await fetch(V.base + '/_setup/install', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || 'Erro');
+    if (!r.ok) throw new Error(j.error || tr('err.generic'));
     showDone(j);
-  } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Instalar'; }
+  } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = tr('setup.install'); }
 });
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]); }
 function showDone(j) {
   document.getElementById('f').classList.add('hidden');
   const ep = location.origin + endpointBase;
-  let h = '<div class="text-lg font-semibold">Instalado ✅</div>';
-  if (!j.written) h += '<div class="bg-amber-50 border border-amber-200 rounded p-3">Não consegui gravar o <b>config.php</b>. Crie o arquivo <code>config.php</code> ao lado do index.php com este conteúdo:<textarea readonly class="w-full h-48 font-mono text-xs border rounded mt-2 p-2">' + esc(j.config) + '</textarea></div>';
-  if (j.key) h += '<p>Guarde as credenciais da API (você também pode vê-las e criar outras no painel):</p>'
-    + '<div class="font-mono bg-slate-100 rounded p-3 space-y-1"><div>Endpoint: ' + esc(ep) + '</div><div>Região: ' + esc(j.region) + '</div><div>Access Key: ' + esc(j.key.ak) + '</div><div>Secret Key: ' + esc(j.key.sk) + '</div></div>'
-    + '<pre class="bg-slate-900 text-slate-100 text-xs rounded p-3 overflow-x-auto">aws configure set aws_access_key_id ' + esc(j.key.ak) + ' --profile s3php\\naws configure set aws_secret_access_key ' + esc(j.key.sk) + ' --profile s3php\\naws configure set region ' + esc(j.region) + ' --profile s3php\\naws --profile s3php --endpoint-url ' + esc(ep) + ' s3 mb s3://teste</pre>';
-  else if (j.reused) h += '<p>A pasta de dados já tinha chaves de uma instalação anterior: elas foram mantidas.</p>';
-  h += '<a href="' + esc(root + (endpointBase !== root ? '/index.php' : '') + '/_admin') + '" class="inline-block bg-indigo-600 text-white rounded-lg px-5 py-2">Abrir o painel</a>';
+  let h = '<div class="text-lg font-semibold">' + esc(tr('done.title')) + '</div>';
+  if (!j.written) h += '<div class="bg-amber-50 border border-amber-200 rounded p-3">' + tr('done.no_config_html') + '<textarea readonly class="w-full h-48 font-mono text-xs border rounded mt-2 p-2">' + esc(j.config) + '</textarea></div>';
+  if (j.key) h += '<p>' + esc(tr('done.keep')) + '</p>'
+    + '<div class="font-mono bg-slate-100 rounded p-3 space-y-1"><div>Endpoint: ' + esc(ep) + '</div><div>' + esc(tr('home.region')) + ': ' + esc(j.region) + '</div><div>Access Key: ' + esc(j.key.ak) + '</div><div>Secret Key: ' + esc(j.key.sk) + '</div></div>'
+    + '<pre class="bg-slate-900 text-slate-100 text-xs rounded p-3 overflow-x-auto">aws configure set aws_access_key_id ' + esc(j.key.ak) + ' --profile s3php\\naws configure set aws_secret_access_key ' + esc(j.key.sk) + ' --profile s3php\\naws configure set region ' + esc(j.region) + ' --profile s3php\\naws --profile s3php --endpoint-url ' + esc(ep) + ' s3 mb s3://test</pre>';
+  else if (j.reused) h += '<p>' + esc(tr('done.reused')) + '</p>';
+  h += '<a href="' + esc(root + (endpointBase !== root ? '/index.php' : '') + '/_admin') + '" class="inline-block bg-indigo-600 text-white rounded-lg px-5 py-2">' + esc(tr('done.open')) + '</a>';
   const el = document.getElementById('done'); el.innerHTML = h; el.classList.remove('hidden');
   document.getElementById('probes').closest('.bg-white').classList.add('hidden');
   el.scrollIntoView({behavior: 'smooth'});
@@ -4919,6 +5249,7 @@ function showDone(j) {
 </script>
 </body></html>
 HTML;
+    echo i18n_html($html);
 }
 
 /* ===== 09_main.php ===== */

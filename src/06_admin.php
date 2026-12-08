@@ -98,12 +98,12 @@ function admin_api(string $action): void
     }
 
     if ($action === 'login') {
-        if (auth_is_blocked()) throw s3err('SlowDown', ['Message' => 'Muitas tentativas. Aguarde 10 minutos.']);
+        if (auth_is_blocked()) throw s3err('SlowDown', ['Message' => t('err.too_many')]);
         $in = admin_input();
         $acc = admin_account();
         if (($in['user'] ?? '') !== ($acc['user'] ?? null) || !password_verify((string)($in['pass'] ?? ''), $acc['hash'] ?? '')) {
             auth_note_failure();
-            admin_json(['error' => 'Usuário ou senha inválidos'], 401);
+            admin_json(['error' => t('err.bad_login')], 401);
             return;
         }
         $exp = time() + 86400 * 7;
@@ -118,12 +118,12 @@ function admin_api(string $action): void
 
     $user = admin_current_user();
     if (!$user) {
-        admin_json(['error' => 'Sessão expirada. Entre novamente.', 'code' => 'login'], 401);
+        admin_json(['error' => t('err.session'), 'code' => 'login'], 401);
         return;
     }
     $fn = 'admin_api_' . preg_replace('/[^a-z_]/', '', $action);
     if (!function_exists($fn)) {
-        admin_json(['error' => 'Ação desconhecida'], 404);
+        admin_json(['error' => t('err.unknown_action')], 404);
         return;
     }
     $fn();
@@ -173,7 +173,7 @@ function admin_api_bucket_create(): void
 {
     $in = admin_input();
     $name = strtolower(trim((string)($in['name'] ?? '')));
-    if (!valid_bucket_name($name)) throw s3err('InvalidBucketName', ['Message' => 'Nome inválido: use 3 a 63 caracteres: letras minúsculas, números, "-" e "."']);
+    if (!valid_bucket_name($name)) throw s3err('InvalidBucketName', ['Message' => t('err.bucket_name') . ' ' . t('newbucket.rules')]);
     bucket_create($name, !empty($in['public']) ? ['acl' => 'public-read'] : []);
     admin_json(['ok' => true]);
 }
@@ -218,7 +218,7 @@ function admin_api_bucket_save(): void
                 'expose' => array_values(array_filter(array_map('trim', (array)($r['expose'] ?? [])))),
             ];
             if (isset($r['max_age']) && $r['max_age'] !== '') $rule['max_age'] = (int)$r['max_age'];
-            if (!$rule['origins'] || !$rule['methods']) throw s3err('InvalidArgument', ['Message' => 'Cada regra CORS precisa de ao menos uma origem e um método']);
+            if (!$rule['origins'] || !$rule['methods']) throw s3err('InvalidArgument', ['Message' => t('err.cors_rule')]);
             $rules[] = $rule;
         }
         if ($rules) $m['cors'] = $rules;
@@ -229,7 +229,7 @@ function admin_api_bucket_save(): void
         if ($p === '') unset($m['policy']);
         else {
             $d = json_decode($p, true);
-            if (!is_array($d) || !isset($d['Statement'])) throw s3err('InvalidArgument', ['Message' => 'A política precisa ser um JSON válido com "Statement"']);
+            if (!is_array($d) || !isset($d['Statement'])) throw s3err('InvalidArgument', ['Message' => t('err.policy_json')]);
             $m['policy'] = $p;
         }
     }
@@ -392,15 +392,15 @@ function obj_rename(string $b, string $from, string $to, bool $overwrite): void
 {
     validate_key($to);
     $m = obj_head($b, $from);
-    if (!$m) throw s3err('NoSuchKey', ['Message' => "Não encontrado: $from"]);
-    if (!$overwrite && obj_head($b, $to)) throw s3err('InvalidRequest', ['Message' => "Já existe: $to"]);
+    if (!$m) throw s3err('NoSuchKey', ['Message' => t('err.not_found', ['key' => $from])]);
+    if (!$overwrite && obj_head($b, $to)) throw s3err('InvalidRequest', ['Message' => t('err.exists', ['key' => $to])]);
     $dest = obj_path($b, $to);
     $ok = false;
     for ($i = 0; $i < 3 && !$ok; $i++) {
         obj_ensure_dirs($b, $to);
         $ok = @rename($m['_file'], $dest);
     }
-    if (!$ok) throw s3err('InternalError', ['Message' => 'Não foi possível mover']);
+    if (!$ok) throw s3err('InternalError', ['Message' => t('err.move_failed')]);
     obj_prune_dirs($b, $m['_file']);
     $m['_file'] = $dest;
     $m['key'] = $to;
@@ -421,7 +421,7 @@ function admin_api_rename(): void
     @set_time_limit(0);
     if (str_ends_with($from, '/')) {
         if (!str_ends_with($to, '/')) $to .= '/';
-        if (str_starts_with($to, $from)) throw s3err('InvalidArgument', ['Message' => 'Não é possível mover uma pasta para dentro dela mesma']);
+        if (str_starts_with($to, $from)) throw s3err('InvalidArgument', ['Message' => t('err.move_into_self')]);
         foreach (admin_keys_under($b, $from) as $k) obj_rename($b, $k, $to . substr($k, strlen($from)), false);
     } else {
         obj_rename($b, $from, $to, !empty($in['overwrite']));
@@ -467,7 +467,7 @@ function admin_api_up_complete(): void
     $total = 0;
     $md5s = '';
     for ($i = 1; $i <= $count; $i++) {
-        if (!isset($parts[$i])) throw s3err('InvalidPart', ['Message' => "Parte $i não encontrada"]);
+        if (!isset($parts[$i])) throw s3err('InvalidPart', ['Message' => t('err.part_missing', ['n' => $i])]);
         $total += $parts[$i]['size'];
         $md5s .= hex2bin($parts[$i]['etag']);
     }
@@ -700,7 +700,7 @@ function admin_api_key_update(): void
             if (isset($in['buckets'])) $k['buckets'] = admin_clean_buckets($in['buckets']);
         }
         unset($k);
-        if (!$found) throw s3err('InvalidArgument', ['Message' => 'Chave não encontrada']);
+        if (!$found) throw s3err('InvalidArgument', ['Message' => t('err.key_not_found')]);
         keys_save($all);
     });
     admin_json(['ok' => true]);
@@ -721,9 +721,9 @@ function admin_api_password(): void
 {
     $in = admin_input();
     $acc = admin_account();
-    if (!password_verify((string)($in['old'] ?? ''), $acc['hash'] ?? '')) throw s3err('AccessDenied', ['Message' => 'Senha atual incorreta']);
+    if (!password_verify((string)($in['old'] ?? ''), $acc['hash'] ?? '')) throw s3err('AccessDenied', ['Message' => t('err.wrong_pass')]);
     $new = (string)($in['new'] ?? '');
-    if (strlen($new) < 8) throw s3err('InvalidArgument', ['Message' => 'A nova senha precisa ter pelo menos 8 caracteres']);
+    if (strlen($new) < 8) throw s3err('InvalidArgument', ['Message' => t('err.pass_min')]);
     $user = trim((string)($in['user'] ?? '')) ?: $acc['user'];
     json_write(data_dir('admin.json'), ['user' => $user, 'hash' => password_hash($new, PASSWORD_DEFAULT)]);
     @chmod(data_dir('admin.json'), 0600);

@@ -28,6 +28,8 @@ Depois da instalação, tudo é feito pela API S3 ou pelo painel (`/_admin`). Pa
 - Chaves de API: criar, ativar/desativar, somente leitura ou leitura e escrita, restrição por bucket (com curingas).
 - Configurações: exemplos prontos (AWS CLI, rclone, boto3, JS, PHP), troca de senha, limpeza manual, envios multipart pendentes e informações do sistema.
 
+O painel e o assistente de instalação estão em **inglês, português, espanhol, russo e chinês**: seguem o idioma do navegador e podem ser trocados no menu de idioma (tela de login, barra lateral e assistente). A API S3 sempre responde em inglês, como a AWS.
+
 Miniaturas precisam da extensão GD (opcional); sem ela o painel mostra ícones. O painel carrega Tailwind e Alpine.js por CDN.
 
 ## Operações S3 suportadas
@@ -131,6 +133,7 @@ src/06_admin.php     API do painel
 src/07_admin_ui.php  interface do painel (Tailwind + Alpine)
 src/08_setup.php     assistente de instalação
 src/09_main.php      roteamento
+src/00_i18n.php      traduções do painel e do assistente (uma linha por texto, nos cinco idiomas)
 ```
 
 - Rodar em desenvolvimento: `php -S 127.0.0.1:8080 dev/index.php`.

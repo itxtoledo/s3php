@@ -112,7 +112,7 @@ The admin panel's **Settings** page shows these snippets already filled in with 
 - **API keys**: create as many as you want, read‑only or read/write, optionally limited to some buckets (wildcards like `backup-*` work).
 - Change the admin password and run maintenance.
 
-> The panel and the setup wizard are currently in **Portuguese**. The S3 API and its error messages follow AWS conventions.
+The panel and the setup wizard speak **English, Português, Español, Русский and 中文**. They follow your browser's language, and you can switch with the language menu (on the login screen, in the sidebar and in the wizard). The S3 API itself always answers in English, like AWS does.
 
 Thumbnails need PHP's **GD** extension (optional; without it you see icons). The panel loads Tailwind CSS and Alpine.js from a CDN.
 
@@ -246,6 +246,7 @@ tests/run.sh --js                      # same, plus the AWS JS SDK tests (needs 
 | `src/07_admin_ui.php` | admin panel UI (Tailwind + Alpine.js) |
 | `src/08_setup.php` | setup wizard |
 | `src/09_main.php` | routing |
+| `src/00_i18n.php` | translations of the panel and the wizard (one line per text, all five languages) |
 
 ## License
 
